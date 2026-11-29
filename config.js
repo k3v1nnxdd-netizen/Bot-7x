@@ -14,6 +14,7 @@
 const OWNER_ID = '996310284803248158';
 const ADMINS_EXTRA = [
     '620310742138224661',
+    '423165188695523330',
 ];
 
 module.exports = {

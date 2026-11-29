@@ -57,6 +57,7 @@ module.exports = async function run() {
     assert(Array.isArray(config.ADMIN_IDS), 'config.ADMIN_IDS es una lista');
     assert(config.ADMIN_IDS.includes(config.OWNER_ID), 'el dueño SIEMPRE está en ella (se construye desde OWNER_ID)');
     assert(config.ADMIN_IDS.includes(NUEVO), `el id ${NUEVO} tiene permisos de owner`);
+    assert(esAdmin('423165188695523330'), 'y el id 423165188695523330 también');
     assert(new Set(config.ADMIN_IDS).size === config.ADMIN_IDS.length, 'y no hay ids repetidos');
     assert(
         config.ADMIN_IDS.every(id => /^\d{17,20}$/.test(id)),

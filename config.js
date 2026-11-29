@@ -461,6 +461,7 @@ module.exports = {
         noctra:      { label: '7x (Antes Noctra Study)', groupId: 282134403,  link: 'https://www.roblox.com/es/communities/282134403/7x#!/about' },
         community:   { label: "7x Community's",          groupId: 59218460,   link: 'https://www.roblox.com/es/communities/59218460/7x-Community-s' },
         group7x:     { label: '#7x $tudio',              groupId: 1101699267, link: 'https://www.roblox.com/es/communities/1101699267/7x-tudio' },
+        noctranuevo: { label: 'Noctra nuevo',            groupId: 679239229,  link: 'https://www.roblox.com/es/communities/679239229/Noctraa#!/about' },
         ugc:         { label: '7x UGC',                  groupId: 729107867,  link: 'https://www.roblox.com/es/communities/729107867/7x-UGC#!/about' },
         // Comunidad VERIFICADA (insignia de Roblox): pide 3 días en vez de 14.
         cocos:       { label: "Coco's Scoops Studios",   groupId: 707687326,  link: 'https://www.roblox.com/es/communities/707687326/Cocos-Scoops-Studios#!/about', minDias: 3 },
@@ -470,12 +471,10 @@ module.exports = {
     // CHECK_GROUPS desaparecen de todas partes (Check Group's, panel de estado,
     // verificación, envíos, /gactive, /groupactive).
     //
-    // Para volver a activar una: mover su línea de vuelta a CHECK_GROUPS, en su
-    // sitio (noctranuevo iba entre group7x y ugc). Sus datos guardados (fechas
-    // de ingreso, on/off) van por la clave, así que vuelven tal cual estaban.
-    CHECK_GROUPS_PAUSADOS: {
-        noctranuevo: { label: 'Noctra nuevo',            groupId: 679239229,  link: 'https://www.roblox.com/es/communities/679239229/Noctraa#!/about' },
-    },
+    // Para pausar una, mover aquí su línea; para reactivarla, devolverla a su
+    // sitio en CHECK_GROUPS. Sus datos guardados (fechas de ingreso, on/off) van
+    // por la clave, así que vuelven tal cual estaban.
+    CHECK_GROUPS_PAUSADOS: {},
 
     // Anti-spam de Check Group's, por usuario de Discord. Cada comprobación que
     // llega a Roblox cuesta hasta tres peticiones (usuario, membresía, avatar) y

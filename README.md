@@ -1146,6 +1146,27 @@ Dar un precio nunca espera a la red. Respuestas fuera de
 `USD_MXN_MIN`..`USD_MXN_MAX` se descartan; sin ningun dato se usa
 `USD_MXN_RESPALDO`.
 
+## Promociones con /promocion
+
+Crea ofertas como "3,000 Robux por $200 MXN, máximo 3 compras por usuario, durante 2 días". Solo owners.
+No es lo mismo que `/promos` (los MD a clientes) ni que `/offer` (cupones).
+
+| Subcomando | Qué hace |
+|---|---|
+| `crear` | `robux`, `precio`, `limite` por usuario, `duracion` (`12h`, `3d`, `1d 12h`, `1 semana`) y `entrega` (comunidad, gamepass con tax cubierto o Plus). Opcionales: `nombre`, `stock` total, `canal`, `mencion`, `imagen`. Enseña una vista previa privada: nada se publica hasta pulsar **Publicar**. |
+| `lista` | Activas y últimas terminadas: ventas, apartadas e ingresos. |
+| `extender` | Suma tiempo a una activa (máximo 90 días desde hoy). |
+| `terminar` | La cierra antes de hora. |
+
+- El precio "normal" tachado sale de las tablas de cada entrega. Si el precio no rebaja nada, no se crea.
+- Cada ticket es **una** compra. La plaza se aparta al abrir el ticket y cuenta como venta al confirmar el pago (PAGO REALIZADO o `/pagoverified`). Si el ticket se cierra sin pagar, vuelve.
+- Un ticket abierto antes de que termine conserva su precio.
+- No se combina con cupones ni con el descuento de fidelidad. La compra sí suma para fidelidad y ranking.
+- Se cierra sola al llegar su hora o al venderse la última plaza: la tarjeta pasa a "terminada" y su botón se apaga.
+- Creación, ventas y cierre quedan en el registro `promociones`.
+
+Datos en `ofertas.json` y las imágenes en `ofertas/`, dentro de `DATA_DIR`. Código: `utils/ofertas.js`, `utils/ofertaPanel.js` y `handlers/promocionFlow.js`.
+
 ## Promociones por MD
 
 `utils/promociones.js`, configurado en `config.PROMOS`. Dos mensajes

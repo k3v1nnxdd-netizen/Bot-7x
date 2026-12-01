@@ -35,6 +35,8 @@ if (RUN_BOT) {
     const { ensureCalcPanel }   = require('./calc');
     const { ensureGamepassPanel } = require('./gamepass');
     const { ensurePlusPanel } = require('./plus');
+    const { handlePromocion, handlePromocionAutocomplete } = require('./handlers/promocionFlow');
+    const ofertaPanel = require('./utils/ofertaPanel');
     const { ensureGamepassJuegosPanel } = require('./gamepassJuegos');
     const { ensureReglasPanel }  = require('./reglas');
     const { ensureMetodosPanel, handleMetodosSelect, METODOS } = require('./metodos');
@@ -316,9 +318,45 @@ if (RUN_BOT) {
                 ],
             },
 
-            // Un apartado del panel de tickets, con la razón que verá quien lo
-            // intente abrir. El gate real es el chequeo dentro de
-            // handleTicketActive.
+            // Promociones con precio, límite por usuario y tiempo. El gate real
+            // es el chequeo de permisos dentro de handlePromocion.
+            {
+                name: 'promocion',
+                description: 'Crea y gestiona promociones de Robux (solo owner)',
+                options: [
+                    {
+                        name: 'crear', type: 1, description: 'Crea una promoción (la ves antes de publicarla)',
+                        options: [
+                            { name: 'robux',    type: 4, description: 'Robux que recibe el cliente (ej: 3000)', required: true, min_value: 1, max_value: 1000000 },
+                            { name: 'precio',   type: 4, description: 'Precio de la promoción en MXN (ej: 200)', required: true, min_value: 1, max_value: 1000000 },
+                            { name: 'limite',   type: 4, description: 'Máximo de compras por usuario (ej: 3)',   required: true, min_value: 1, max_value: 100 },
+                            { name: 'duracion', type: 3, description: 'Cuánto dura: 12h, 3d, 1d 12h, 1 semana',  required: true, max_length: 40 },
+                            {
+                                name: 'entrega', type: 3, description: 'Cómo se entregan los Robux', required: true,
+                                choices: Object.entries(require('./utils/ofertas').ENTREGAS).map(([value, e]) => ({ name: e.label, value })),
+                            },
+                            { name: 'nombre',   type: 3,  description: 'Título (por defecto: Promoción especial)', required: false, max_length: 60 },
+                            { name: 'stock',    type: 4,  description: 'Total de ventas entre todos (por defecto, sin tope)', required: false, min_value: 1, max_value: 100000 },
+                            { name: 'canal',    type: 7,  description: 'Dónde se publica (por defecto, este canal)', required: false, channel_types: [0, 5] },
+                            { name: 'mencion',  type: 8,  description: 'Rol al que mencionar (o @everyone)', required: false },
+                            { name: 'imagen',   type: 11, description: 'Imagen o GIF de la promoción (máx. 8 MB)', required: false },
+                        ],
+                    },
+                    { name: 'lista', type: 1, description: 'Promociones activas y últimas, con ventas e ingresos' },
+                    {
+                        name: 'extender', type: 1, description: 'Da más tiempo a una promoción activa',
+                        options: [
+                            { name: 'promocion', type: 3, description: 'Cuál',                       required: true, autocomplete: true },
+                            { name: 'tiempo',    type: 3, description: 'Cuánto más: 12h, 1d, 2 días', required: true, max_length: 40 },
+                        ],
+                    },
+                    {
+                        name: 'terminar', type: 1, description: 'Termina una promoción antes de hora',
+                        options: [{ name: 'promocion', type: 3, description: 'Cuál', required: true, autocomplete: true }],
+                    },
+                ],
+            },
+
             // Promociones por MD: estado, o una prueba al propio owner.
             {
                 name: 'promos',
@@ -336,6 +374,9 @@ if (RUN_BOT) {
                     },
                 ],
             },
+            // Un apartado del panel de tickets, con la razón que verá quien lo
+            // intente abrir. El gate real es el chequeo dentro de
+            // handleTicketActive.
             {
                 name: 'ticketactive',
                 description: 'Activa o desactiva un apartado del panel de tickets (solo owner)',
@@ -615,6 +656,9 @@ if (RUN_BOT) {
         // Tipo de cambio MXN→USD para los precios en dólares.
         require('./utils/divisas').iniciar();
 
+        // Promociones con límite y tiempo: cierra las vencidas y pone al día las tarjetas.
+        ofertaPanel.iniciar(client);
+
         // Promociones por MD: resumen tras comprar y recordatorio sin comprar.
         require('./utils/promociones').iniciar(client);
 
@@ -713,6 +757,8 @@ if (RUN_BOT) {
             else if (interaction.isChatInputCommand() && interaction.commandName === 'msg')           await handleMsg(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'ticketactive')  await handleTicketActive(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'promos')        await handlePromos(interaction);
+            else if (interaction.isAutocomplete() && interaction.commandName === 'promocion')         await handlePromocionAutocomplete(interaction);
+            else if (interaction.isChatInputCommand() && interaction.commandName === 'promocion')     await handlePromocion(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'notifier')      await handleNotifier(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'userinfo')      await handleUserinfo(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'addgroup')      await handleAddGroup(interaction);
@@ -869,6 +915,9 @@ if (RUN_BOT) {
         // Lo rellenado de un ticket de alianza se va con el canal: sin esto,
         // alianzas.json crecería para siempre con tickets que ya no existen.
         alianzas.borrar(channel.id);
+        // Ticket de promoción cerrado sin pagar: su plaza vuelve a estar libre.
+        try { ofertaPanel.alBorrarCanal(client, channel.id); }
+        catch (err) { console.error('[promocion] alBorrarCanal:', err.message); }
     });
 
     // ── Login ─────────────────────────────────────────────────────────────────

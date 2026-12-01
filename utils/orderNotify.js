@@ -110,6 +110,13 @@ async function extractOrderFields(channel, ticketType) {
 // purchase/ticket is confirmed — called from both the "confirmar_pago"
 // button (Robux tickets only) and /pagoverified (any ticket type).
 async function sendOrderCompletionSummary(client, channel, buyerId) {
+    // Ticket de una promoción: el pago confirmado convierte su plaza apartada en
+    // venta. Va lo primero y en su propio try: no depende de que exista el canal
+    // de pedidos, ni puede impedir que el pedido se registre.
+    let promo = null;
+    try { promo = await require('./ofertaPanel').alConfirmarPago(client, channel.id); }
+    catch (err) { console.error('[orderNotify] promoción:', err.message); }
+
     const logChannel = client.channels.cache.get(config.CHANNELS.ORDER_LOG)
         ?? await client.channels.fetch(config.CHANNELS.ORDER_LOG).catch(() => null);
     if (!logChannel) {
@@ -130,6 +137,8 @@ async function sendOrderCompletionSummary(client, channel, buyerId) {
     try { descuentoFidelidad = ticketType === 'comprar' && !!tickets.getTicketData(channel)?.pedido?.descuentoFidelidad; }
     catch { /* sin topic legible: el pedido se registra igual, sin la marca */ }
     if (descuentoFidelidad) fields.push({ name: 'Descuento', value: `Fidelidad ${config.FIDELIDAD.DESCUENTO}%` });
+
+    if (promo) fields.push({ name: 'Promoción', value: promo.nombre });
 
     const embed = new EmbedBuilder()
         .setColor(0x2B2D31)

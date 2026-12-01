@@ -23,6 +23,7 @@ const { handleHeadlessButton } = require('./headlessFlow');
 const { startAlianzaTicket, handleAlianzaButton } = require('./alianzaFlow');
 const { buildCompraModal, handleCompraButton, onGpLink, onPlusStock, onPlusStockRespuesta } = require('./compraFlow');
 const { onPlusDinero, onPlusRobux } = require('../plus');
+const { handlePromocionButton } = require('./promocionFlow');
 const { handleGroupsPageButton } = require('./groupLicenses');
 const { handleMetodosButton, handleCopiarButton, BOTONES: METODOS_BUTTONS, COPY_BOTONES } = require('../metodos');
 const v2                 = require('../utils/panelV2');
@@ -639,6 +640,7 @@ async function handleButton(interaction) {
     const isSeg    = interaction.customId.startsWith('seg_');
     const isAli    = interaction.customId.startsWith('ali_');
     const isCompra = /^compra_(ok|no|desc|tax|cambiar):/.test(interaction.customId);
+    const isPromo  = /^prm_(buy|pub|no):/.test(interaction.customId);
     const isCg     = interaction.customId.startsWith('cg_');
     const isReview = interaction.customId.startsWith('review_rate:');
     const isStar   = interaction.customId.startsWith('review_star:');
@@ -655,6 +657,7 @@ async function handleButton(interaction) {
         : isSeg ? handleSeguidoresButton
         : isAli ? handleAlianzaButton
         : isCompra ? handleCompraButton
+        : isPromo ? handlePromocionButton
         : isCg ? handleCheckGroupButton
         : isReview ? onReviewRate
         : isStar ? onReviewStar

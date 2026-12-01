@@ -22,6 +22,7 @@ const { handleAlianzaModal }                                = require('./alianza
 const { handleCompraModal, handleGpLinkModal }              = require('./compraFlow');
 const { handleHeadlessModal }                               = require('./headlessFlow');
 const { handlePlusDineroModal, handlePlusRobuxModal }      = require('../plus');
+const { handlePromocionModal }                              = require('./promocionFlow');
 const v2                                                    = require('../utils/panelV2');
 
 // ── Modal builders ────────────────────────────────────────────────────────────
@@ -650,7 +651,8 @@ async function handleModal(interaction) {
     const isReview = interaction.customId.startsWith('review_modal:');
     const isComentario = interaction.customId.startsWith('review_cmodal:');
     const isAli    = interaction.customId.startsWith('ali_modal_');
-    const fn = isSeg ? handleSeguidoresModal : isAli ? handleAlianzaModal : isCg ? handleCheckGroupModal : isReview ? handleReviewModal : isComentario ? handleComentarioModal : HANDLERS[interaction.customId];
+    const isPromo  = interaction.customId.startsWith('prm_modal:');
+    const fn = isPromo ? handlePromocionModal : isSeg ? handleSeguidoresModal : isAli ? handleAlianzaModal : isCg ? handleCheckGroupModal : isReview ? handleReviewModal : isComentario ? handleComentarioModal : HANDLERS[interaction.customId];
     if (!fn) return;
 
     try {

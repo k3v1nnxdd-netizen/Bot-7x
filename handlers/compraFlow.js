@@ -23,6 +23,8 @@ const divisas = require('../utils/divisas');
 const gpInfo = require('../utils/gamepassInfo');
 const pendientes = require('../utils/pedidosPendientes');
 const fidelidad = require('../utils/fidelidad');
+const ofertas = require('../utils/ofertas');
+const ofertaPanel = require('../utils/ofertaPanel');
 
 // ── Compra de Robux: comunidad y gamepass ─────────────────────────────────────
 //
@@ -256,7 +258,8 @@ async function handleCompraModal(interaction) {
 // FIDELIDAD.MAX_ROBUX.
 async function mostrarConfirmacion(interaction, token, pedido, cupon = null) {
     const fid = fidelidad.estado(interaction.user.id);
-    const ofrecerFidelidad = fid.disponibles > 0 && !cupon?.valido && fidelidad.valeParaRobux(pedido.robux);
+    // El precio de una promoción ya es el descuento: no se suma otro.
+    const ofrecerFidelidad = !pedido.promo && fid.disponibles > 0 && !cupon?.valido && fidelidad.valeParaRobux(pedido.robux);
 
     return editarTarjeta(interaction, {
         color: ACCENT,
@@ -264,7 +267,7 @@ async function mostrarConfirmacion(interaction, token, pedido, cupon = null) {
         thumbnail: pedido.foto,
         filas: [buildConfirmarRow(token, ofrecerFidelidad, {
             continuar: pedido.tipo === 'plus' ? 'Entiendo, continuar' : null,
-            cambiar: pedido.tipo === 'gamepass',
+            cambiar: pedido.tipo === 'gamepass' && !pedido.promo,
         })],
     });
 }
@@ -362,7 +365,7 @@ function buildTextoConfirmacion(pedido, cupon, fid = null) {
             `${E.point} Creas un gamepass de **${fmt(pedido.robux)} Robux**`,
             `-# El ${Math.round(gp.G.TASA_ROBLOX * 100)}% que se queda Roblox lo cubrimos nosotros: te llegan los ${fmt(pedido.recibe)}.`,
         );
-        if (ahorro) lineas.push(`${E.si} Ahorras **$${fmt(ahorro.ahorro)} MXN** frente a comprarlos por comunidad.`);
+        if (ahorro && !pedido.promo) lineas.push(`${E.si} Ahorras **$${fmt(ahorro.ahorro)} MXN** frente a comprarlos por comunidad.`);
     } else if (pedido.tipo === 'gamepass') {
         lineas.push(
             `Gamepass de **${fmt(pedido.robux)} Robux** por **$${fmt(pedido.precio)} MXN**`,
@@ -391,6 +394,10 @@ function buildTextoConfirmacion(pedido, cupon, fid = null) {
         if (pedido.redondeado) {
             lineas.push(`-# Tu cantidad se ajustó al paquete más cercano: **${fmt(pedido.robux)} Robux**.`);
         }
+    }
+
+    if (pedido.promo) {
+        lineas.push(`🏷️ **${pedido.promo.nombre}** · precio normal ~~$${fmt(pedido.promo.normal)}~~ · ahorras **$${fmt(pedido.promo.normal - pedido.precio)} MXN**`);
     }
 
     // El USD es referencia: se paga en MXN. Del precio que de verdad se paga
@@ -524,7 +531,9 @@ function lineasFidelidadConfirmacion(pedido, cupon, fid) {
     const F = fidelidad.F;
     const lineas = [];
 
-    if (fid.disponibles > 0 && !cupon?.valido && !fidelidad.valeParaRobux(pedido.robux)) {
+    if (pedido.promo && fid.disponibles > 0) {
+        lineas.push('-# 🎁 Tu descuento de fidelidad no se combina con promociones: se queda guardado para otra compra.');
+    } else if (fid.disponibles > 0 && !cupon?.valido && !fidelidad.valeParaRobux(pedido.robux)) {
         lineas.push(`-# 🎁 Tu ${F.DESCUENTO}% de fidelidad es válido en compras de hasta **${fmt(F.MAX_ROBUX)} Robux**: se queda guardado para otra compra.`);
     } else if (fid.disponibles > 0 && !cupon?.valido) {
         const conDescuento = fidelidad.aplicar(pedido.precio);
@@ -596,7 +605,7 @@ async function pedidoPendiente(interaction, token) {
 async function onElegirTax(interaction, token, cubierto) {
     if (!await safeDeferUpdate(interaction)) return;
     const pedido = await pedidoPendiente(interaction, token);
-    if (!pedido || pedido.tipo !== 'gamepass') return;
+    if (!pedido || pedido.tipo !== 'gamepass' || pedido.promo) return;
 
     // El botón ya sale apagado cuando no cabe, pero el customId viaja por
     // Discord: se vuelve a comprobar.
@@ -617,7 +626,7 @@ async function onElegirTax(interaction, token, cubierto) {
 async function onCambiarTax(interaction, token) {
     if (!await safeDeferUpdate(interaction)) return;
     const pedido = await pedidoPendiente(interaction, token);
-    if (!pedido || pedido.tipo !== 'gamepass') return;
+    if (!pedido || pedido.tipo !== 'gamepass' || pedido.promo) return;
 
     await editarTarjeta(interaction, {
         color: ACCENT,
@@ -660,7 +669,7 @@ async function onContinuar(interaction, token, conDescuento = false) {
     // cuando el owner confirma el pago (ver onConfirmarPago), para que un
     // ticket cerrado sin pagar no le cueste el descuento a nadie.
     let avisoFidelidad = '';
-    if (conDescuento) {
+    if (conDescuento && !pedido.promo) {
         if (!fidelidad.valeParaRobux(pedido.robux)) {
             avisoFidelidad = `\n-# Tu descuento de fidelidad sólo vale en compras de hasta ${fmt(fidelidad.F.MAX_ROBUX)} Robux: el ticket se abrió sin él y sigue guardado.`;
         } else if (fidelidad.tieneDescuento(userId)) {
@@ -668,6 +677,17 @@ async function onContinuar(interaction, token, conDescuento = false) {
         } else {
             avisoFidelidad = '\n-# Tu descuento de fidelidad ya no estaba disponible: el ticket se abrió sin él.';
         }
+    }
+
+    // Una promoción aparta su plaza AHORA, antes de crear el ticket: entre la
+    // confirmación y este clic pudo terminar, agotarse o llegar a su límite.
+    let reservaId = null;
+    if (pedido.promo) {
+        const res = ofertas.reservar(pedido.promo.id, userId);
+        if (!res.ok) {
+            return editarTarjeta(interaction, { color: ACCENT, texto: ofertas.mensajeNoPuede(ofertas.obtener(pedido.promo.id), res.motivo) });
+        }
+        reservaId = res.reservaId;
     }
 
     await editarTarjeta(interaction, {
@@ -678,7 +698,14 @@ async function onContinuar(interaction, token, conDescuento = false) {
 
     try {
         const crear = { gamepass: crearTicketGamepass, plus: crearTicketPlus }[pedido.tipo] ?? crearTicketComunidad;
-        const channel = await crear(interaction, pedido);
+        // El ticket avisa de su canal en cuanto existe: si algo falla después
+        // (un mensaje que no sale), la plaza sigue ligada a ese ticket.
+        const channel = await crear(interaction, pedido, ch => {
+            if (!reservaId) return;
+            ofertas.asignarCanal(pedido.promo.id, reservaId, ch.id);
+            reservaId = null;
+            ofertaPanel.actualizar(interaction.client, pedido.promo.id);
+        });
 
         const editado = await editarTarjeta(interaction, {
             color: ACCENT,
@@ -690,6 +717,8 @@ async function onContinuar(interaction, token, conDescuento = false) {
         if (!editado) await safeFollowUp(interaction, { content: `✅ Ticket creado: ${channel}`, ephemeral: true });
     } catch (err) {
         console.error('[compra] Error abriendo el ticket:', err);
+        // Sin canal no hay ticket: la plaza vuelve.
+        if (reservaId) ofertas.liberar(pedido.promo.id, reservaId);
         const msg = err?.code === 'TICKET_EXISTS'
             ? '❌ Ya tienes un ticket abierto o se está creando uno. Cierra el anterior antes de crear otro.'
             : `❌ No se pudo abrir el ticket: ${err.message}`;
@@ -748,6 +777,7 @@ function pedidoTopic(pedido) {
         robloxUserId: pedido.robloxUserId,
         robloxName: pedido.robloxName,
         ...(pedido.cubierto ? { cubierto: true } : {}),
+        ...(pedido.promo ? { promoId: pedido.promo.id } : {}),
         // Lo lee el botón de PAGO REALIZADO para gastar el descuento en ese
         // momento, y no antes.
         ...(pedido.descuentoFidelidad ? { descuentoFidelidad: true } : {}),
@@ -759,6 +789,12 @@ function pedidoTopic(pedido) {
 // pagar" cuando no. Así el registro de pedidos y el ranking apuntan lo que de
 // verdad se paga, y no el precio de lista.
 function lineasPrecio(pedido, cupon) {
+    if (pedido.promo) {
+        return `${E.money} **Precio original**\n\`\`\`$${fmt(pedido.promo.normal)} MXN\`\`\`\n` +
+            `🏷️ **Promoción — ${pedido.promo.nombre}**\n\`\`\`Ahorras $${fmt(pedido.promo.normal - pedido.precio)} MXN\`\`\`\n` +
+            `${E.money} **Precio final a pagar**\n\`\`\`$${fmt(pedido.precio)} MXN\`\`\`\n` + lineaUSD(pedido.precio);
+    }
+
     if (pedido.descuentoFidelidad) {
         const final = fidelidad.aplicar(pedido.precio);
         return `${E.money} **Precio original**\n\`\`\`$${fmt(pedido.precio)} MXN\`\`\`\n` +
@@ -817,7 +853,7 @@ function bloqueFidelidad(userId, pedido) {
     return lineas.join('\n');
 }
 
-async function crearTicketComunidad(interaction, pedido) {
+async function crearTicketComunidad(interaction, pedido, alCrear = () => {}) {
     const userId = interaction.user.id;
 
     // El cupón se vuelve a mirar AHORA: entre la confirmación y este clic
@@ -830,6 +866,7 @@ async function crearTicketComunidad(interaction, pedido) {
         `${TIPOS.comunidad.canal}-${pad(contador.comunidad++)}`,
         pedidoTopic(pedido),
     );
+    alCrear(channel);
 
     // Se gasta después de crear el canal: si crearlo falla, no se ha perdido.
     if (cupon?.valido) {
@@ -863,7 +900,7 @@ async function crearTicketComunidad(interaction, pedido) {
     return channel;
 }
 
-async function crearTicketGamepass(interaction, pedido) {
+async function crearTicketGamepass(interaction, pedido, alCrear = () => {}) {
     const userId = interaction.user.id;
 
     const channel = await tickets.createTicket(
@@ -871,6 +908,7 @@ async function crearTicketGamepass(interaction, pedido) {
         `${TIPOS.gamepass.canal}-${pad(contador.gamepass++)}`,
         pedidoTopic(pedido),
     );
+    alCrear(channel);
 
     // "Robux a recibir" es lo que de verdad llega a su cuenta, no el valor del
     // gamepass: es lo que dice la etiqueta, y es lo que cuenta el ranking. El
@@ -904,7 +942,7 @@ async function crearTicketGamepass(interaction, pedido) {
     return channel;
 }
 
-async function crearTicketPlus(interaction, pedido) {
+async function crearTicketPlus(interaction, pedido, alCrear = () => {}) {
     const userId = interaction.user.id;
 
     const channel = await tickets.createTicket(
@@ -912,6 +950,7 @@ async function crearTicketPlus(interaction, pedido) {
         `${TIPOS.plus.canal}-${pad(contador.plus++)}`,
         pedidoTopic(pedido),
     );
+    alCrear(channel);
 
     // Mismas etiquetas que las otras formas: las lee el registro de pedidos.
     const desc =
@@ -1175,6 +1214,7 @@ module.exports = {
     onGpLink,
     onPlusStock,
     onPlusStockRespuesta,
+    mostrarConfirmacion,
     TIPOS,
     __test: {
         tipoDeModal, calcularPrecio, revisarCupon, buildTextoConfirmacion, buildConfirmarRow,

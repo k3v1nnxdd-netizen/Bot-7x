@@ -146,7 +146,7 @@ async function handlePagoVerified(interaction) {
 // contenido se construye sin esperar a nada, diferir no aportaba nada.
 async function handlePagos(interaction) {
     const metodo = interaction.options.getString('metodo');
-    const payload = buildDetallePayload(metodo);
+    const payload = buildDetallePayload(metodo, tickets.getTicketData(interaction.channel)?.pedido?.robloxName ?? null);
 
     if (!payload) {
         return safeReply(interaction, { content: '❌ Ese método de pago ya no está disponible.', ephemeral: true });

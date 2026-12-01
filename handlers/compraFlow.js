@@ -23,6 +23,7 @@ const divisas = require('../utils/divisas');
 const gpInfo = require('../utils/gamepassInfo');
 const pendientes = require('../utils/pedidosPendientes');
 const fidelidad = require('../utils/fidelidad');
+const conceptoPago = require('../utils/conceptoPago');
 const ofertas = require('../utils/ofertas');
 const ofertaPanel = require('../utils/ofertaPanel');
 
@@ -748,7 +749,7 @@ function confirmBtnRow() {
 }
 
 // Los pasos del pago y el botón del owner, iguales en las dos formas.
-function buildPagoPendiente(extra = []) {
+function buildPagoPendiente(pedido, extra = []) {
     return v2.tarjetaPayload({
         color: 0xFFA500,
         texto: [
@@ -756,6 +757,8 @@ function buildPagoPendiente(extra = []) {
             '',
             ...extra,
             'Selecciona tu método de pago en el menú de arriba.',
+            '',
+            ...conceptoPago.lineas(pedido.robloxName),
             '',
             'Realiza el pago por el monto exacto.',
             '',
@@ -895,7 +898,7 @@ async function crearTicketComunidad(interaction, pedido, alCrear = () => {}) {
     // El bloque de métodos de pago, sin el GIF: el cliente ya lo vio en el
     // panel, y aquí sólo añadiría segundos de espera a cada ticket.
     await channel.send(buildMetodosPayload());
-    await channel.send(buildPagoPendiente());
+    await channel.send(buildPagoPendiente(pedido));
 
     return channel;
 }
@@ -934,7 +937,7 @@ async function crearTicketGamepass(interaction, pedido, alCrear = () => {}) {
 
     await channel.send(buildGamepassPaso(pedido));
     await channel.send(buildMetodosPayload());
-    await channel.send(buildPagoPendiente([
+    await channel.send(buildPagoPendiente(pedido, [
         `Crea tu gamepass de **${fmt(pedido.robux)} Robux** y pega su enlace arriba.`,
         '',
     ]));
@@ -970,7 +973,7 @@ async function crearTicketPlus(interaction, pedido, alCrear = () => {}) {
 
     await channel.send(buildPlusPaso(pedido));
     await channel.send(buildMetodosPayload());
-    await channel.send(buildPagoPendiente([
+    await channel.send(buildPagoPendiente(pedido, [
         '**Primero confirma que hay stock** con el botón de arriba y espera la respuesta.',
         '',
     ]));

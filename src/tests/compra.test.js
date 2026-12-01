@@ -272,6 +272,9 @@ module.exports = async function run() {
         assert(metodos, 'manda el bloque de métodos de pago');
         assert(ch.enviados.some(p => botonesDe(p).some(b => b.custom_id === 'confirmar_pago')),
             'y el botón de PAGO REALIZADO del owner');
+        const pagoTxt = ch.enviados.map(textoDe).find(x => /Pago Pendiente/.test(x)) ?? '';
+        assert(/concepto\*\* de la transferencia o pago:\n```KreekCraft```/.test(pagoTxt), 'y pide su usuario de Roblox como concepto del pago');
+        assert(!LEE.usuario.test(pagoTxt), 'sin la etiqueta que lee el registro de pedidos');
         assert(/Ticket creado/.test(textoDe(bt.respuestas.at(-1))), 'y le dice dónde está su ticket');
 
         // Segundo clic: el pedido ya se consumió.

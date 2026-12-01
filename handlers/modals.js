@@ -22,6 +22,7 @@ const { handleAlianzaModal }                                = require('./alianza
 const { handleCompraModal, handleGpLinkModal }              = require('./compraFlow');
 const { handleHeadlessModal }                               = require('./headlessFlow');
 const { handlePlusDineroModal, handlePlusRobuxModal }      = require('../plus');
+const conceptoPago                                          = require('../utils/conceptoPago');
 const { handlePromocionModal }                              = require('./promocionFlow');
 const v2                                                    = require('../utils/panelV2');
 
@@ -191,7 +192,8 @@ async function handleDuelsModal(interaction) {
                 '━━━━━━━━━━━━━━━━━━━━\n\n' +
                 `**Set solicitado**\n\`\`\`${set}\`\`\`\n` +
                 `**Usuario de Roblox**\n\`\`\`${robloxUser}\`\`\`\n\n` +
-                '<:alert:1501220021035204658> Es necesario enviar una **solicitud de amistad** en Roblox a la cuenta **Nooctraa** para continuar con el proceso.'
+                '<:alert:1501220021035204658> Es necesario enviar una **solicitud de amistad** en Roblox a la cuenta **Nooctraa** para continuar con el proceso.\n\n' +
+                conceptoPago.texto(robloxUser)
             )
             .setFooter({ text: '7x Community • Duels' });
 

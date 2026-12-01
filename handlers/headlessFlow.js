@@ -11,6 +11,7 @@ const headlessSale = require('../utils/headlessSale');
 const tickets = require('../utils/tickets');
 const config = require('../config');
 const { buildMetodosPayload } = require('../metodos');
+const conceptoPago = require('../utils/conceptoPago');
 const { buildCommunitySummary } = require('../utils/communityStatus');
 const v2 = require('../utils/panelV2');
 
@@ -137,13 +138,15 @@ function buildResumenTarjeta(robloxUser, avatarURL, estado = { texto: '', avatar
     });
 }
 
-function buildPasosPayload() {
+function buildPasosPayload(robloxName = null) {
     return v2.tarjetaPayload({
         color: 0xFFA500,
         texto: [
             '## Pago Pendiente',
             '',
             'Selecciona tu método de pago en el menú de arriba.',
+            '',
+            ...conceptoPago.lineas(robloxName),
             '',
             `Realiza el pago por el monto exacto: **$${fmt(H.PRECIO_MXN)} MXN**.`,
             '',
@@ -208,7 +211,7 @@ async function handleHeadlessModal(interaction) {
         await channel.send(buildMetodosPayload());
 
         // ── Mensaje 3: pago pendiente, con el botón del owner dentro ──────────
-        await channel.send(buildPasosPayload());
+        await channel.send(buildPasosPayload(robloxUser));
 
         await safeEditReply(interaction, { content: `✅ Ticket creado: ${channel}` });
     } catch (err) {

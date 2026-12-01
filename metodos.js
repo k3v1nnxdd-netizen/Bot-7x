@@ -16,6 +16,8 @@ const {
 const config = require('./config');
 const v2 = require('./utils/panelV2');
 const { safeReply } = require('./utils/safe');
+const conceptoPago = require('./utils/conceptoPago');
+const tickets = require('./utils/tickets');
 
 const OXXO_PATH   = './oxxo.jpg';
 const OXXO_NAME   = 'oxxo.jpg';
@@ -93,12 +95,13 @@ function buildCriptoCuerpo() {
     );
 }
 
-function buildTransferenciaCuerpo() {
+function buildTransferenciaCuerpo(robloxName = null) {
     return (
             `${PUNTO} Transfiere el importe exacto a esta cuenta:\n\n` +
             `**Número de cuenta (CLABE)**\n\`\`\`${CUENTA.numero}\`\`\`\n` +
             `**Titular**\n\`\`\`${CUENTA.titular}\`\`\`\n` +
             `**Banco**\n\`\`\`${CUENTA.banco}\`\`\`\n` +
+            `${conceptoPago.texto(robloxName)}\n\n` +
             `${PUNTO} Una vez enviado, sube el **comprobante** a tu ticket para que podamos verificar tu pago.`
     );
 }
@@ -250,14 +253,14 @@ const BOTONES = new Set(CLAVES.map(CUSTOM_ID));
 // utils/reviewFlow.js leen su `embeds[0].description` para el registro de
 // pedidos y el ranking de compradores, así que ese tiene que seguir siendo un
 // embed clásico.
-function buildDetalleContainer(clave) {
+function buildDetalleContainer(clave, robloxName = null) {
     const metodo = METODOS[clave];
     if (!metodo) return null;
 
     const container = new ContainerBuilder()
         .setAccentColor(ACCENT)
         .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(`## ${emoji(clave)} ${metodo.titulo}\n\n${metodo.cuerpo()}`)
+            new TextDisplayBuilder().setContent(`## ${emoji(clave)} ${metodo.titulo}\n\n${metodo.cuerpo(robloxName)}`)
         );
 
     // La imagen del método, si la tiene (el código de OXXO).
@@ -284,8 +287,8 @@ function buildDetalleContainer(clave) {
 
 // Lo que se envía al pulsar un botón o ejecutar /pagos. Siempre el mismo
 // contenido, venga de donde venga.
-function buildDetallePayload(clave) {
-    const container = buildDetalleContainer(clave);
+function buildDetallePayload(clave, robloxName = null) {
+    const container = buildDetalleContainer(clave, robloxName);
     if (!container) return null;
 
     const metodo = METODOS[clave];
@@ -373,7 +376,9 @@ function buildMetodosPayload({ conBanner = false } = {}) {
 // a quien va a pagar, no al canal entero.
 async function handleMetodosButton(interaction) {
     const clave = interaction.customId.slice('metodos_'.length);
-    const payload = buildDetallePayload(clave);
+    // Dentro de un ticket de compra se sabe el usuario: sale ya escrito.
+    const robloxName = tickets.getTicketData(interaction.channel)?.pedido?.robloxName ?? null;
+    const payload = buildDetallePayload(clave, robloxName);
     if (!payload) return;
 
     await safeReply(interaction, { ...payload, ephemeral: true });

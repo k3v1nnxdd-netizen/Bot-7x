@@ -423,7 +423,9 @@ function buildTextoConfirmacion(pedido, cupon, fid = null) {
     }
 
     if (pedido.promo) {
-        lineas.push(`🏷️ **${pedido.promo.nombre}** · precio normal ~~$${fmt(pedido.promo.normal)}~~ · ahorras **$${fmt(pedido.promo.normal - pedido.precio)} MXN**`);
+        lineas.push(pedido.promo.normal
+            ? `🏷️ **${pedido.promo.nombre}** · precio normal ~~$${fmt(pedido.promo.normal)}~~ · ahorras **$${fmt(pedido.promo.normal - pedido.precio)} MXN**`
+            : `🏷️ **${pedido.promo.nombre}**`);
     }
 
     // El USD es referencia: se paga en MXN. Del precio que de verdad se paga
@@ -817,6 +819,13 @@ function pedidoTopic(pedido) {
 // pagar" cuando no. Así el registro de pedidos y el ranking apuntan lo que de
 // verdad se paga, y no el precio de lista.
 function lineasPrecio(pedido, cupon) {
+    // Sin precio normal (una rebaja que en esa cantidad no ahorra): solo el
+    // nombre y el precio, sin "Precio original" ni "Ahorras".
+    if (pedido.promo && !pedido.promo.normal) {
+        return `🏷️ **${pedido.promo.etiqueta ?? 'Promoción'} — ${pedido.promo.nombre}**\n` +
+            `${E.money} **Precio final a pagar**\n\`\`\`$${fmt(pedido.precio)} MXN\`\`\`\n` + lineaUSD(pedido.precio);
+    }
+
     if (pedido.promo) {
         return `${E.money} **Precio original**\n\`\`\`$${fmt(pedido.promo.normal)} MXN\`\`\`\n` +
             `🏷️ **${pedido.promo.etiqueta ?? 'Promoción'} — ${pedido.promo.nombre}**\n\`\`\`Ahorras $${fmt(pedido.promo.normal - pedido.precio)} MXN\`\`\`\n` +

@@ -1182,7 +1182,7 @@ Un precio por cada 1,000 Robux que **solo vale recibiendo desde una comunidad** 
 | `gestionar` | Panel con Pausar/Reanudar, Terminar, Quitar y el enlace a la publicación. |
 | `pausar` / `reanudar` / `terminar` / `quitar` | Lo mismo, directo. Terminar y quitar piden confirmación. |
 
-- La rebaja tiene que ser más barata que la tabla en **todo** su rango. La tabla baja mucho en algunas cantidades (6,700 = $736), así que sin `maximo` el bot pone el más alto en el que sigue siendo rebaja y lo dice en la vista previa.
+- El precio lo decides tú: no se bloquea aunque en algunas cantidades la tabla normal sea más barata (la tabla baja mucho en algunas, por ejemplo 6,700 = $736). La vista previa avisa desde qué cantidad pasa, y en esas cantidades no se enseña precio tachado ni ahorro. Sin `maximo`, el máximo es 10,000.
 - La tarjeta, la confirmación y el ticket dicen que solo vale para esa comunidad. El ticket se llama `rebaja-<comunidad>-NNNN`.
 - Antes de abrir el ticket se comprueba que el cliente lleve los días que pide esa comunidad (3 en las verificadas, 14 en las demás). Si no, no hay ticket. Si Roblox no contesta, se deja seguir con un aviso.
 - Si la comunidad está apagada (`/groupactive`), no se puede comprar.

@@ -69,19 +69,16 @@ async function onCrear(interaction) {
 
     const precio1k = op.getInteger('precio_1k');
     const min = op.getInteger('minimo') ?? MIN;
-    // Sin máximo, se pone el más alto (hasta 10,000) en el que la rebaja sigue
-    // siendo más barata que la tabla, y se dice en la vista previa.
-    let max = op.getInteger('maximo');
-    let ajuste = null;
-    if (max === null) {
-        const hasta = Math.min(MAX, 10000);
-        max = rebajas.maxValido(precio1k, min, hasta) ?? min;
-        if (max < hasta) {
-            ajuste = `El máximo quedó en **${fmt(max)}** Robux: a partir de ${fmt(max + rebajas.PASO)} el precio normal ya es igual o más barato que $${fmt(precio1k)} por 1,000. Con la opción \`maximo\` puedes ponerlo tú.`;
-        }
-    }
+    const max = op.getInteger('maximo') ?? Math.max(min, Math.min(MAX, 10000));
     const errRango = rebajas.errorRango(precio1k, min, max);
     if (errRango) return error(errRango);
+
+    // El precio lo decides tú: si en algunas cantidades no sale más barato que
+    // la tabla, solo se avisa en la vista previa.
+    const caras = rebajas.noMasBaratas(precio1k, min, max);
+    const ajuste = caras.n
+        ? `Desde **${fmt(caras.primera)}** Robux hay cantidades en las que $${fmt(precio1k)} por 1,000 sale igual o más caro que el precio normal. Se publica igual; en esas cantidades no se enseña precio tachado ni ahorro.`
+        : null;
 
     const tope = op.getInteger('tope');
     if (tope !== null && tope < min) return error(`El tope (**${fmt(tope)}**) no alcanza ni para la compra mínima (**${fmt(min)}**).`);
@@ -495,7 +492,8 @@ async function handleRebajaModal(interaction) {
     const [requisito, foto] = await Promise.all([revisarRequisito(r, usuario), roblox.getHeadshot(usuario.id).catch(() => null)]);
     if (!requisito.ok) return safeEditReply(interaction, { content: requisito.texto });
 
-    const normal = rebajas.normalDe(robux);
+    // Precio normal solo si de verdad ahorra: si no, sin tachado ni "ahorras".
+    const normal = rebajas.ahorra(r.precio1k, robux) ? rebajas.normalDe(robux) : null;
     const pedido = {
         tipo: 'comunidad',
         robloxUserId: String(usuario.id),

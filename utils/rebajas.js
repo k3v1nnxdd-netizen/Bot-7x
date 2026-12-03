@@ -49,36 +49,37 @@ function normalDe(robux) {
     return p && !p.rounded ? parseFloat(p.price.replace(/[$,]/g, '')) : null;
 }
 
-// Rango y precio de una rebaja nueva. null si vale; si no, el porqué. En TODO
-// el rango tiene que salir más barato que la tabla: si no, en alguna cantidad
-// la "rebaja" cobraría de más.
+// Rango de una rebaja nueva. null si vale; si no, el porqué. El PRECIO no se
+// limita: lo decide el owner aunque en algunas cantidades no salga más barato
+// que la tabla (ver noMasBaratas, que solo avisa).
 function errorRango(precio1k, min, max) {
     if (min % PASO || max % PASO) return `El mínimo y el máximo tienen que ir de **${PASO}** en **${PASO}**.`;
     if (min < MIN) return `El mínimo no puede ser menor que **${fmt(MIN)}** Robux.`;
     if (max > MAX) return `El máximo no puede pasar de **${fmt(MAX)}** Robux.`;
     if (min > max) return 'El mínimo no puede ser mayor que el máximo.';
-    for (let r = min; r <= max; r += PASO) {
-        const normal = normalDe(r);
-        if (normal !== null && precioDe(precio1k, r) >= normal) {
-            const tope = r - PASO;
-            return `Con **$${fmt(precio1k)}** por 1,000, **${fmt(r)} Robux** costarían $${fmt(precioDe(precio1k, r))} y el precio normal es **$${fmt(normal)}**: ` +
-                'ahí ya no sería una rebaja. ' +
-                (tope >= min ? `Pon un máximo de **${fmt(tope)}** o baja el precio.` : 'Baja el precio.');
-        }
-    }
     return null;
 }
 
-// El máximo más alto (hasta `hasta`) en el que la rebaja sigue siendo más
-// barata en TODAS las cantidades desde `min`. null si ni el mínimo lo es.
-function maxValido(precio1k, min, hasta) {
-    let ok = null;
-    for (let r = min; r <= Math.min(hasta, MAX); r += PASO) {
+// Cuántas cantidades del rango salen igual o más caras que la tabla, y la
+// primera. Solo para avisar en la vista previa.
+function noMasBaratas(precio1k, min, max) {
+    let n = 0;
+    let primera = null;
+    for (let r = min; r <= max; r += PASO) {
         const normal = normalDe(r);
-        if (normal !== null && precioDe(precio1k, r) >= normal) break;
-        ok = r;
+        if (normal !== null && precioDe(precio1k, r) >= normal) {
+            n += 1;
+            primera ??= r;
+        }
     }
-    return ok;
+    return { n, primera };
+}
+
+// ¿Esa cantidad sale más barata con la rebaja que con la tabla? Si no, no se
+// enseña precio tachado ni "ahorras": sería un ahorro de cero o negativo.
+function ahorra(precio1k, robux) {
+    const normal = normalDe(robux);
+    return normal !== null && precioDe(precio1k, robux) < normal;
 }
 
 // ── Crear y consultar ─────────────────────────────────────────────────────────
@@ -307,7 +308,7 @@ function quitar(id, ahora = Date.now()) {
 }
 
 module.exports = {
-    PASO, grupo, precioDe, normalDe, errorRango, maxValido,
+    PASO, grupo, precioDe, normalDe, errorRango, noMasBaratas, ahorra,
     crear, obtener, todas, cambiar, borrar,
     activa, vendidos, apartados, ingresos, disponibles, maxAhora, puedeComprar, mensajeNoPuede,
     parseCantidad, errorCantidad,

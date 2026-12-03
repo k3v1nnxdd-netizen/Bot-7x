@@ -129,10 +129,11 @@ module.exports = async function run() {
     try {
         // ── Precios y rango ──────────────────────────────────────────────────
         assert(rebajas.precioDe(110, 2500) === 275, '$110 por 1,000 → 2,500 cuestan $275');
-        assert(rebajas.errorRango(110, 500, 6600) === null, '$110 vale de 500 a 6,600');
-        assert(/6,700 Robux/.test(rebajas.errorRango(110, 500, 10000)), 'pero no hasta 10,000: en 6,700 la tabla ya es más barata');
-        assert(rebajas.maxValido(110, 500, 10000) === 6600, 'el máximo automático se queda donde sigue siendo rebaja');
-        assert(rebajas.errorRango(200, 500, 1000) !== null, 'un precio más caro que la tabla no es rebaja');
+        assert(rebajas.errorRango(110, 500, 10000) === null && rebajas.errorRango(200, 500, 30000) === null,
+            'el precio lo decide el owner: no se bloquea aunque la tabla sea más barata');
+        assert(rebajas.noMasBaratas(110, 500, 10000).primera === 6700 && rebajas.noMasBaratas(110, 500, 6600).n === 0,
+            'pero se sabe desde dónde no sale más barato (para avisar)');
+        assert(rebajas.ahorra(110, 1000) && !rebajas.ahorra(110, 7000), '1,000 sí ahorra, 7,000 no');
         assert(rebajas.errorRango(100, 550, 1000) !== null && rebajas.errorRango(100, 100, 1000) !== null, 'mínimo de 100 en 100 y no menor que el de la tabla');
         for (const [t, n] of [['2500', 2500], ['2,500', 2500], ['2.500', 2500], ['3k', 3000], ['2.5k', 2500], ['2500 ', 2500]]) {
             assert(rebajas.parseCantidad(t) === n, `"${t}" se entiende como ${n}`);
@@ -169,14 +170,11 @@ module.exports = async function run() {
         await flujo.handleRebaja(it);
         assert(/permiso/.test(textoDe(ultima(it))), 'un cliente no puede crear rebajas');
 
-        it = interaccion(null, { userId: config.OWNER_ID, client: d.client, opciones: { ...op, maximo: 10000 }, canal: d.canal });
-        await flujo.handleRebaja(it);
-        assert(/ya no sería una rebaja/.test(textoDe(ultima(it))), 'con un máximo donde ya no es rebaja, no deja crearla');
-
         it = interaccion(null, { userId: config.OWNER_ID, client: d.client, opciones: op, canal: d.canal });
         await flujo.handleRebaja(it);
         let t = textoDe(ultima(it));
-        assert(/Vista previa/.test(t) && /máximo quedó en \*\*6,600\*\*/.test(t), 'sin máximo, lo ajusta y lo dice en la vista previa');
+        assert(/Vista previa/.test(t) && /Desde \*\*6,700\*\* Robux/.test(t) && /Se publica igual/.test(t),
+            'aunque en algunas cantidades no sea más barata, deja crearla y solo avisa');
         assert(d.enviados.length === 0, 'nada se publica todavía');
         const pub = botonesDe(ultima(it)).find(b => b.custom_id?.startsWith('rbj_pub:')).custom_id;
         await handleButton(interaccion(pub, { userId: config.OWNER_ID, client: d.client }));
@@ -186,7 +184,7 @@ module.exports = async function run() {
         assert(/\$110 MXN por cada 1,000 Robux/.test(t) && /Solo recibiendo desde \*\*Coco's Scoops Studios\*\*/.test(t), 'la tarjeta dice precio y comunidad');
         assert(/SOLO para Coco's Scoops Studios/.test(t) && /No aplica a .*7x Community's/.test(t), 'y que no aplica a las demás comunidades');
         assert(/\*\*1,000\*\* Robux → \*\*\$110 MXN\*\* ~~\$133~~/.test(t), 'con ejemplos y su precio normal tachado');
-        assert(/3 días/.test(t) && /de 500 a 6,600/.test(t) && /50,000 Robux/.test(t), 'requisito, cantidades y disponibles');
+        assert(/3 días/.test(t) && /de 500 a 10,000/.test(t) && /50,000 Robux/.test(t), 'requisito, cantidades y disponibles');
         assert(logs.some(l => /Rebaja creada/.test(l[1])), 'y queda en el registro');
 
         it = interaccion(null, { userId: config.OWNER_ID, client: d.client, opciones: { ...op, precio_1k: 100 }, canal: d.canal });
@@ -204,8 +202,13 @@ module.exports = async function run() {
             await handleModal(m);
             return m;
         };
-        it = await enviar('kreekcraft', '7000');
+        it = await enviar('kreekcraft', '20000');
         assert(/máximo de esta rebaja/.test(textoDe(ultima(it))), 'más del máximo no');
+        it = await enviar('kreekcraft', '7000');
+        t = textoDe(ultima(it));
+        assert(/7,000 Robux\*\* por \*\*\$770 MXN/.test(t) && !/ahorras/.test(t) && !/~~/.test(t),
+            'una cantidad donde no ahorra: se vende a su precio, sin tachado ni "ahorras"');
+        await handleButton(interaccion(botonesDe(ultima(it)).find(b => b.custom_id?.startsWith('compra_no:')).custom_id, { client: d.client }));
         it = await enviar('fuera', '1000');
         assert(/no está en \*\*Coco's Scoops Studios\*\*/.test(textoDe(ultima(it))) && /Únete aquí/.test(textoDe(ultima(it))), 'quien no está en la comunidad no sigue, y se le dice dónde unirse');
         it = await enviar('nuevo', '1000');

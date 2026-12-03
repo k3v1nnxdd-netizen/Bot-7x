@@ -46,7 +46,7 @@ function ejemplos(r) {
 function lineaEjemplo(r, robux) {
     const normal = rebajas.normalDe(robux);
     return `${E.robux} **${fmt(robux)}** Robux → **$${fmt(rebajas.precioDe(r.precio1k, robux))} MXN**` +
-        (normal !== null ? ` ~~$${fmt(normal)}~~` : '');
+        (rebajas.ahorra(r.precio1k, robux) ? ` ~~$${fmt(normal)}~~` : '');
 }
 
 function buildTexto(r) {

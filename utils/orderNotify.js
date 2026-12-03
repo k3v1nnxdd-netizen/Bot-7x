@@ -116,6 +116,9 @@ async function sendOrderCompletionSummary(client, channel, buyerId) {
     let promo = null;
     try { promo = await require('./ofertaPanel').alConfirmarPago(client, channel.id); }
     catch (err) { console.error('[orderNotify] promoción:', err.message); }
+    let rebaja = null;
+    try { rebaja = await require('./rebajaPanel').alConfirmarPago(client, channel.id); }
+    catch (err) { console.error('[orderNotify] rebaja:', err.message); }
 
     const logChannel = client.channels.cache.get(config.CHANNELS.ORDER_LOG)
         ?? await client.channels.fetch(config.CHANNELS.ORDER_LOG).catch(() => null);
@@ -139,6 +142,7 @@ async function sendOrderCompletionSummary(client, channel, buyerId) {
     if (descuentoFidelidad) fields.push({ name: 'Descuento', value: `Fidelidad ${config.FIDELIDAD.DESCUENTO}%` });
 
     if (promo) fields.push({ name: 'Promoción', value: promo.nombre });
+    if (rebaja) fields.push({ name: 'Rebaja', value: rebaja.nombre });
 
     const embed = new EmbedBuilder()
         .setColor(0x2B2D31)

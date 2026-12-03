@@ -579,6 +579,6 @@ async function handlePromocionButton(interaction) {
 }
 
 module.exports = {
-    handlePromocion, handlePromocionAutocomplete, handlePromocionButton, handlePromocionModal,
+    handlePromocion, handlePromocionAutocomplete, handlePromocionButton, handlePromocionModal, descargarImagen,
     __test: { borradores, vistaPrevia, buildLista, buildModal, descargarImagen, buildGestion, buildConfirmar, PUEDE },
 };

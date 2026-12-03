@@ -37,6 +37,8 @@ if (RUN_BOT) {
     const { ensurePlusPanel } = require('./plus');
     const { handlePromocion, handlePromocionAutocomplete } = require('./handlers/promocionFlow');
     const ofertaPanel = require('./utils/ofertaPanel');
+    const { handleRebaja, handleRebajaAutocomplete } = require('./handlers/rebajaFlow');
+    const rebajaPanel = require('./utils/rebajaPanel');
     const { ensureGamepassJuegosPanel } = require('./gamepassJuegos');
     const { ensureReglasPanel }  = require('./reglas');
     const { ensureMetodosPanel, handleMetodosSelect, METODOS } = require('./metodos');
@@ -363,6 +365,43 @@ if (RUN_BOT) {
                 ],
             },
 
+            // Rebajas por comunidad: un precio por 1,000 que solo vale
+            // recibiendo desde UNA comunidad. Gate real: handleRebaja.
+            {
+                name: 'rebaja',
+                description: 'Rebajas de precio solo para una comunidad (solo owner)',
+                options: [
+                    {
+                        name: 'crear', type: 1, description: 'Crea una rebaja (la ves antes de publicarla)',
+                        options: [
+                            {
+                                name: 'comunidad', type: 3, description: 'La comunidad desde la que se envía', required: true,
+                                choices: Object.entries(require('./config').CHECK_GROUPS).map(([value, g]) => ({ name: g.label.slice(0, 100), value })),
+                            },
+                            { name: 'precio_1k', type: 4,  description: 'Precio en MXN por cada 1,000 Robux (ej: 110)', required: true, min_value: 1, max_value: 10000 },
+                            { name: 'minimo',    type: 4,  description: 'Compra mínima en Robux (por defecto 500)', required: false, min_value: 100, max_value: 1000000 },
+                            { name: 'maximo',    type: 4,  description: 'Compra máxima en Robux (por defecto 10,000)', required: false, min_value: 100, max_value: 1000000 },
+                            { name: 'tope',      type: 4,  description: 'Robux totales a vender (ej: los fondos del grupo)', required: false, min_value: 100, max_value: 100000000 },
+                            { name: 'nombre',    type: 3,  description: 'Título (por defecto: Rebaja en <comunidad>)', required: false, max_length: 60 },
+                            { name: 'canal',     type: 7,  description: 'Dónde se publica (por defecto, este canal)', required: false, channel_types: [0, 5] },
+                            { name: 'mencion',   type: 8,  description: 'Rol al que mencionar (o @everyone)', required: false },
+                            { name: 'imagen',    type: 11, description: 'Imagen o GIF (máx. 8 MB)', required: false },
+                        ],
+                    },
+                    { name: 'lista', type: 1, description: 'Rebajas activas y últimas, con Robux vendidos e ingresos' },
+                    ...[
+                        ['gestionar', 'Panel de una rebaja: estado, ventas y botones para pausarla, terminarla o quitarla'],
+                        ['pausar',    'Detiene las compras de una rebaja sin terminarla'],
+                        ['reanudar',  'Vuelve a abrir las compras de una rebaja en pausa'],
+                        ['terminar',  'Termina una rebaja (su publicación queda como terminada)'],
+                        ['quitar',    'Termina una rebaja y borra su publicación del canal'],
+                    ].map(([name, description]) => ({
+                        name, type: 1, description,
+                        options: [{ name: 'rebaja', type: 3, description: 'Cuál', required: true, autocomplete: true }],
+                    })),
+                ],
+            },
+
             // Promociones por MD: estado, o una prueba al propio owner.
             {
                 name: 'promos',
@@ -664,6 +703,8 @@ if (RUN_BOT) {
 
         // Promociones con límite y tiempo: cierra las vencidas y pone al día las tarjetas.
         ofertaPanel.iniciar(client);
+        // Rebajas por comunidad: suelta lo apartado en tickets borrados y pone al día las tarjetas.
+        rebajaPanel.iniciar(client);
 
         // Promociones por MD: resumen tras comprar y recordatorio sin comprar.
         require('./utils/promociones').iniciar(client);
@@ -765,6 +806,8 @@ if (RUN_BOT) {
             else if (interaction.isChatInputCommand() && interaction.commandName === 'promos')        await handlePromos(interaction);
             else if (interaction.isAutocomplete() && interaction.commandName === 'promocion')         await handlePromocionAutocomplete(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'promocion')     await handlePromocion(interaction);
+            else if (interaction.isAutocomplete() && interaction.commandName === 'rebaja')            await handleRebajaAutocomplete(interaction);
+            else if (interaction.isChatInputCommand() && interaction.commandName === 'rebaja')        await handleRebaja(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'notifier')      await handleNotifier(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'userinfo')      await handleUserinfo(interaction);
             else if (interaction.isChatInputCommand() && interaction.commandName === 'addgroup')      await handleAddGroup(interaction);
@@ -924,6 +967,8 @@ if (RUN_BOT) {
         // Ticket de promoción cerrado sin pagar: su plaza vuelve a estar libre.
         try { ofertaPanel.alBorrarCanal(client, channel.id); }
         catch (err) { console.error('[promocion] alBorrarCanal:', err.message); }
+        try { rebajaPanel.alBorrarCanal(client, channel.id); }
+        catch (err) { console.error('[rebaja] alBorrarCanal:', err.message); }
     });
 
     // ── Login ─────────────────────────────────────────────────────────────────

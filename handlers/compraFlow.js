@@ -26,6 +26,31 @@ const fidelidad = require('../utils/fidelidad');
 const conceptoPago = require('../utils/conceptoPago');
 const ofertas = require('../utils/ofertas');
 const ofertaPanel = require('../utils/ofertaPanel');
+const rebajas = require('../utils/rebajas');
+const rebajaPanel = require('../utils/rebajaPanel');
+
+// Promoción (/promocion) o rebaja por comunidad (/rebaja): las dos apartan lo
+// suyo al abrir el ticket y lo devuelven si el ticket no llega a existir.
+function precioEspecial(pedido) {
+    const p = pedido.promo;
+    if (!p) return null;
+    if (p.kind === 'rebaja') {
+        return {
+            reservar: userId => rebajas.reservar(p.id, userId, pedido.robux),
+            mensaje: res => res.error ?? rebajas.mensajeNoPuede(rebajas.obtener(p.id), res.motivo),
+            asignar: (rid, chId) => rebajas.asignarCanal(p.id, rid, chId),
+            liberar: rid => rebajas.liberar(p.id, rid),
+            actualizar: client => rebajaPanel.actualizar(client, p.id),
+        };
+    }
+    return {
+        reservar: userId => ofertas.reservar(p.id, userId),
+        mensaje: res => ofertas.mensajeNoPuede(ofertas.obtener(p.id), res.motivo),
+        asignar: (rid, chId) => ofertas.asignarCanal(p.id, rid, chId),
+        liberar: rid => ofertas.liberar(p.id, rid),
+        actualizar: client => ofertaPanel.actualizar(client, p.id),
+    };
+}
 
 // ── Compra de Robux: comunidad y gamepass ─────────────────────────────────────
 //
@@ -111,7 +136,7 @@ const fmt = n => Number(n).toLocaleString('es-MX');
 // Los contadores del nombre de canal empiezan de cero en cada arranque, como el
 // resto de tickets: Discord permite nombres repetidos y lo que identifica un
 // ticket es su topic, no su nombre.
-const contador = { comunidad: 1, gamepass: 1, plus: 1 };
+const contador = { comunidad: 1, gamepass: 1, plus: 1, rebaja: 1 };
 const pad = n => String(n).padStart(4, '0');
 
 // ── 1. El formulario ──────────────────────────────────────────────────────────
@@ -683,11 +708,10 @@ async function onContinuar(interaction, token, conDescuento = false) {
     // Una promoción aparta su plaza AHORA, antes de crear el ticket: entre la
     // confirmación y este clic pudo terminar, agotarse o llegar a su límite.
     let reservaId = null;
-    if (pedido.promo) {
-        const res = ofertas.reservar(pedido.promo.id, userId);
-        if (!res.ok) {
-            return editarTarjeta(interaction, { color: ACCENT, texto: ofertas.mensajeNoPuede(ofertas.obtener(pedido.promo.id), res.motivo) });
-        }
+    const especial = precioEspecial(pedido);
+    if (especial) {
+        const res = especial.reservar(userId);
+        if (!res.ok) return editarTarjeta(interaction, { color: ACCENT, texto: especial.mensaje(res) });
         reservaId = res.reservaId;
     }
 
@@ -698,14 +722,15 @@ async function onContinuar(interaction, token, conDescuento = false) {
     });
 
     try {
-        const crear = { gamepass: crearTicketGamepass, plus: crearTicketPlus }[pedido.tipo] ?? crearTicketComunidad;
+        const crear = pedido.promo?.kind === 'rebaja' ? crearTicketRebaja
+            : { gamepass: crearTicketGamepass, plus: crearTicketPlus }[pedido.tipo] ?? crearTicketComunidad;
         // El ticket avisa de su canal en cuanto existe: si algo falla después
         // (un mensaje que no sale), la plaza sigue ligada a ese ticket.
         const channel = await crear(interaction, pedido, ch => {
             if (!reservaId) return;
-            ofertas.asignarCanal(pedido.promo.id, reservaId, ch.id);
+            especial.asignar(reservaId, ch.id);
             reservaId = null;
-            ofertaPanel.actualizar(interaction.client, pedido.promo.id);
+            especial.actualizar(interaction.client);
         });
 
         const editado = await editarTarjeta(interaction, {
@@ -719,7 +744,7 @@ async function onContinuar(interaction, token, conDescuento = false) {
     } catch (err) {
         console.error('[compra] Error abriendo el ticket:', err);
         // Sin canal no hay ticket: la plaza vuelve.
-        if (reservaId) ofertas.liberar(pedido.promo.id, reservaId);
+        if (reservaId) especial.liberar(reservaId);
         const msg = err?.code === 'TICKET_EXISTS'
             ? '❌ Ya tienes un ticket abierto o se está creando uno. Cierra el anterior antes de crear otro.'
             : `❌ No se pudo abrir el ticket: ${err.message}`;
@@ -780,7 +805,7 @@ function pedidoTopic(pedido) {
         robloxUserId: pedido.robloxUserId,
         robloxName: pedido.robloxName,
         ...(pedido.cubierto ? { cubierto: true } : {}),
-        ...(pedido.promo ? { promoId: pedido.promo.id } : {}),
+        ...(pedido.promo ? { [pedido.promo.kind === 'rebaja' ? 'rebajaId' : 'promoId']: pedido.promo.id } : {}),
         // Lo lee el botón de PAGO REALIZADO para gastar el descuento en ese
         // momento, y no antes.
         ...(pedido.descuentoFidelidad ? { descuentoFidelidad: true } : {}),
@@ -794,7 +819,7 @@ function pedidoTopic(pedido) {
 function lineasPrecio(pedido, cupon) {
     if (pedido.promo) {
         return `${E.money} **Precio original**\n\`\`\`$${fmt(pedido.promo.normal)} MXN\`\`\`\n` +
-            `🏷️ **Promoción — ${pedido.promo.nombre}**\n\`\`\`Ahorras $${fmt(pedido.promo.normal - pedido.precio)} MXN\`\`\`\n` +
+            `🏷️ **${pedido.promo.etiqueta ?? 'Promoción'} — ${pedido.promo.nombre}**\n\`\`\`Ahorras $${fmt(pedido.promo.normal - pedido.precio)} MXN\`\`\`\n` +
             `${E.money} **Precio final a pagar**\n\`\`\`$${fmt(pedido.precio)} MXN\`\`\`\n` + lineaUSD(pedido.precio);
     }
 
@@ -897,6 +922,40 @@ async function crearTicketComunidad(interaction, pedido, alCrear = () => {}) {
 
     // El bloque de métodos de pago, sin el GIF: el cliente ya lo vio en el
     // panel, y aquí sólo añadiría segundos de espera a cada ticket.
+    await channel.send(buildMetodosPayload());
+    await channel.send(buildPagoPendiente(pedido));
+
+    return channel;
+}
+
+// Una rebaja de /rebaja: se paga con su precio por 1,000 y se envía SOLO desde
+// su comunidad. El ticket lo dice arriba del todo, para que el staff no la
+// mande desde otra.
+async function crearTicketRebaja(interaction, pedido, alCrear = () => {}) {
+    const userId = interaction.user.id;
+    const { grupo, grupoLabel } = pedido.promo;
+
+    const channel = await tickets.createTicket(
+        interaction.guild, userId, 'comprar',
+        `rebaja-${grupo}-${pad(contador.rebaja++)}`,
+        pedidoTopic(pedido),
+    );
+    alCrear(channel);
+
+    const desc =
+        `${E.member} **Usuario de Roblox**\n\`\`\`${pedido.robloxName}\`\`\`\n` +
+        `${E.robux} **Robux a recibir**\n\`\`\`${fmt(pedido.robux)} Robux\`\`\`\n` +
+        lineasPrecio(pedido, null);
+
+    await channel.send(v2.tarjetaPayload({
+        color: ACCENT,
+        mencion: `<@${userId}>`,
+        texto: `## Resumen de tu compra\n-# Rebaja · se envía **solo desde ${grupoLabel}**\n\n${desc}${pedido.comunidadesTexto}\n${bloqueFidelidad(userId, pedido)}`,
+        pie: '7x Community • Proceso automático',
+        thumbnail: pedido.foto,
+        filas: [closeBtnRow()],
+    }));
+
     await channel.send(buildMetodosPayload());
     await channel.send(buildPagoPendiente(pedido));
 

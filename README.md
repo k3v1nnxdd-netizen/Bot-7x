@@ -1171,6 +1171,27 @@ No es lo mismo que `/promos` (los MD a clientes) ni que `/offer` (cupones).
 
 Datos en `ofertas.json` y las imágenes en `ofertas/`, dentro de `DATA_DIR`. Código: `utils/ofertas.js`, `utils/ofertaPanel.js` y `handlers/promocionFlow.js`.
 
+## Rebajas por comunidad con /rebaja
+
+Un precio por cada 1,000 Robux que **solo vale recibiendo desde una comunidad** (por ejemplo, Coco's Scoops Studios a $100 por 1,000). Las compras por comunidad desde el panel de tickets siguen con la tabla normal. Solo owners.
+
+| Subcomando | Qué hace |
+|---|---|
+| `crear` | `comunidad` y `precio_1k`. Opcionales: `minimo` (500), `maximo`, `tope` (Robux totales, por ejemplo los fondos del grupo), `nombre`, `canal`, `mencion`, `imagen`. Vista previa privada antes de publicar. |
+| `lista` | Activas y últimas: ventas, Robux vendidos, apartados e ingresos. |
+| `gestionar` | Panel con Pausar/Reanudar, Terminar, Quitar y el enlace a la publicación. |
+| `pausar` / `reanudar` / `terminar` / `quitar` | Lo mismo, directo. Terminar y quitar piden confirmación. |
+
+- La rebaja tiene que ser más barata que la tabla en **todo** su rango. La tabla baja mucho en algunas cantidades (6,700 = $736), así que sin `maximo` el bot pone el más alto en el que sigue siendo rebaja y lo dice en la vista previa.
+- La tarjeta, la confirmación y el ticket dicen que solo vale para esa comunidad. El ticket se llama `rebaja-<comunidad>-NNNN`.
+- Antes de abrir el ticket se comprueba que el cliente lleve los días que pide esa comunidad (3 en las verificadas, 14 en las demás). Si no, no hay ticket. Si Roblox no contesta, se deja seguir con un aviso.
+- Si la comunidad está apagada (`/groupactive`), no se puede comprar.
+- Cantidades de 100 en 100. Lo pedido se aparta del tope al abrir el ticket, cuenta como venta al confirmar el pago y vuelve si el ticket se cierra sin pagar. Sin tope no hay límite de Robux.
+- Una rebaja activa por comunidad. Dura hasta que la termines o la quites, o hasta agotar el tope.
+- No se combina con cupones ni con la fidelidad. Registro en `promociones`.
+
+Datos en `rebajas.json` e imágenes en `rebajas/`, dentro de `DATA_DIR`. Código: `utils/rebajas.js`, `utils/rebajaPanel.js` y `handlers/rebajaFlow.js`.
+
 ## Promociones por MD
 
 `utils/promociones.js`, configurado en `config.PROMOS`. Dos mensajes

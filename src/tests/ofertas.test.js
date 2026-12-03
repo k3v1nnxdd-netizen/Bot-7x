@@ -93,6 +93,7 @@ function interaccion(customId, { userId = A, client = {}, campos = {}, opciones 
     if (opciones) {
         const get = k => opciones[k] ?? null;
         it.options = { getSubcommand: () => opciones.sub, getInteger: get, getString: get, getChannel: get, getRole: get, getAttachment: get, getFocused: () => opciones.foco ?? '' };
+        it.respond = async lista => { it.opciones = lista; };
     }
     return it;
 }
@@ -363,6 +364,91 @@ module.exports = async function run() {
             assert(re.test(ch.name) && /Precio final a pagar\*\*\n```\$200 MXN```/.test(res) && /Robux a recibir\*\*\n```3,000 Robux```/.test(res),
                 `${entrega}: su ticket, 3.000 Robux por $200`);
         }
+        // ── Gestión: pausar, reanudar, terminar, quitar ─────────────────────
+        limpiar();
+        d = mundoDiscord();
+        it = interaccion(null, { userId: config.OWNER_ID, client: d.client, canal: d.canal,
+            opciones: { sub: 'crear', robux: 3000, precio: 200, limite: 3, duracion: '2d', entrega: 'comunidad', nombre: 'Gestion' } });
+        await flujo.handlePromocion(it);
+        await handleButton(interaccion(botonesDe(ultima(it)).find(b => b.custom_id?.startsWith('prm_pub:')).custom_id, { userId: config.OWNER_ID, client: d.client }));
+        const gid = ofertas.todas()[0].id;
+        const tarjeta = d.enviados[0].msg;
+        const owner = (opciones) => interaccion(null, { userId: config.OWNER_ID, client: d.client, opciones });
+        const sugiere = async sub => { const x = owner({ sub }); await flujo.handlePromocionAutocomplete(x); return x.opciones.map(o => o.value); };
+
+        it = interaccion(`prm_adm:pausar:${gid}`, { userId: A, client: d.client });
+        await handleButton(it);
+        assert(!ofertas.obtener(gid).pausada && /permiso/.test(textoDe(ultima(it))), 'un cliente no puede pausar');
+        it = interaccion(null, { userId: A, client: d.client, opciones: { sub: 'quitar', promocion: gid } });
+        await flujo.handlePromocion(it);
+        assert(/permiso/.test(textoDe(ultima(it))), 'ni usar los subcomandos');
+
+        assert((await sugiere('pausar')).includes(gid) && !(await sugiere('reanudar')).includes(gid), 'el autocompletado ofrece solo lo que se puede hacer');
+        it = owner({ sub: 'pausar', promocion: gid });
+        await flujo.handlePromocion(it);
+        assert(ofertas.obtener(gid).pausada && /Promoción pausada/.test(textoDe(ultima(it))), '/promocion pausar la pausa');
+        assert(/En pausa/.test(textoDe(ultima(it))), 'y enseña el panel con su estado');
+        let ed = tarjeta.ediciones.at(-1);
+        assert(/Promoción en pausa/.test(textoDe(ed)) && botonesDe(ed)[0].disabled && /pausa/i.test(botonesDe(ed)[0].label),
+            'la publicación dice que está en pausa, con el botón apagado');
+        assert(!/@everyone/.test(textoDe(ed)), 'sin volver a mencionar');
+        it = interaccion(`prm_buy:${gid}`, { client: d.client });
+        await handleButton(it);
+        assert(!it.modal && /en pausa/.test(textoDe(ultima(it))), 'en pausa nadie puede comprar');
+        assert(ofertas.reservar(gid, A).motivo === 'pausada', 'ni con una confirmación que ya tenía abierta');
+        it = owner({ sub: 'pausar', promocion: gid });
+        await flujo.handlePromocion(it);
+        assert(/ya está en pausa/.test(textoDe(ultima(it))), 'pausar dos veces lo dice');
+
+        assert((await sugiere('reanudar')).includes(gid), 'ya se ofrece para reanudar');
+        it = interaccion(`prm_adm:reanudar:${gid}`, { userId: config.OWNER_ID, client: d.client });
+        await handleButton(it);
+        ed = tarjeta.ediciones.at(-1);
+        assert(!ofertas.obtener(gid).pausada && /reanudada/.test(textoDe(ultima(it))), 'Reanudar desde el panel');
+        assert(!botonesDe(ed)[0].disabled && /Comprar/.test(botonesDe(ed)[0].label), 'y el botón de comprar vuelve');
+
+        // Terminar y quitar piden confirmación.
+        it = interaccion(`prm_adm:terminar:${gid}`, { userId: config.OWNER_ID, client: d.client });
+        await handleButton(it);
+        assert(/¿Terminar/.test(textoDe(ultima(it))) && ofertas.activa(ofertas.obtener(gid)), 'Terminar pide confirmación');
+        it = interaccion(`prm_adm:ver:${gid}`, { userId: config.OWNER_ID, client: d.client });
+        await handleButton(it);
+        assert(/Activa/.test(textoDe(ultima(it))) && ofertas.activa(ofertas.obtener(gid)), 'Volver no termina nada');
+
+        const rq = ofertas.reservar(gid, B);
+        ofertas.asignarCanal(gid, rq.reservaId, 'tq');
+        it = owner({ sub: 'quitar', promocion: gid });
+        await flujo.handlePromocion(it);
+        assert(/¿Quitar/.test(textoDe(ultima(it))) && /1\*\* ticket abierto/.test(textoDe(ultima(it))) && !ofertas.obtener(gid).quitada,
+            '/promocion quitar pide confirmación y avisa de los tickets abiertos');
+        const okId = botonesDe(ultima(it)).find(b => b.custom_id?.startsWith('prm_ok:')).custom_id;
+        it = interaccion(okId, { userId: A, client: d.client });
+        await handleButton(it);
+        assert(!ofertas.obtener(gid).quitada, 'un cliente no puede confirmarlo');
+        tarjeta.delete = async () => { tarjeta.borrada = true; };
+        it = interaccion(okId, { userId: config.OWNER_ID, client: d.client });
+        await handleButton(it);
+        assert(tarjeta.borrada && ofertas.obtener(gid).quitada && /publicación borrada/.test(textoDe(ultima(it))), 'confirmar borra la publicación');
+        assert(ofertas.puedeComprar(ofertas.obtener(gid), A).motivo === 'terminada', 'y ya no se vende');
+        assert((await panel.alConfirmarPago(d.client, 'tq'))?.userId === B, 'el ticket abierto antes se puede pagar igual');
+        assert(/Retirada/.test(flujo.__test.buildLista()), 'en la lista sale como retirada, con sus ventas');
+        assert(!(await sugiere('gestionar')).includes(gid) && !(await sugiere('quitar')).includes(gid), 'y ya no se ofrece para gestionar');
+        assert(logs.some(l => /Promoción pausada/.test(l[1])) && logs.some(l => /Promoción reanudada/.test(l[1])) && logs.some(l => /Promoción quitada/.test(l[1])),
+            'pausar, reanudar y quitar quedan en el registro');
+
+        // Quitar una ya terminada, y sin permiso para borrar.
+        limpiar();
+        const vieja = ofertas.crear(base());
+        ofertas.cambiar(vieja.id, x => { x.canalId = 'canal1'; x.mensajeId = 'm1'; });
+        ofertas.cerrar(vieja.id, 'tiempo');
+        d = mundoDiscord();
+        await d.canal.send({});
+        d.enviados[0].msg.delete = async () => { throw new Error('Missing Permissions'); };
+        assert(flujo.__test.PUEDE.quitar(ofertas.obtener(vieja.id)) && !flujo.__test.PUEDE.pausar(ofertas.obtener(vieja.id)),
+            'una terminada se puede quitar, pero no pausar');
+        const rr = await panel.quitar(d.client, vieja.id, config.OWNER_ID);
+        assert(rr.ok && !rr.borrada && ofertas.obtener(vieja.id).motivo === 'tiempo', 'sin permiso para borrar, se dice y conserva su motivo');
+        assert(!(await panel.quitar(d.client, vieja.id, config.OWNER_ID)).ok, 'quitar dos veces no hace nada');
     } finally {
         Object.assign(roblox, { getUserByUsername: orig.getUserByUsername, getHeadshot: orig.getHeadshot });
         Object.assign(tickets, { createTicket: orig.createTicket, hasActiveTicket: orig.hasActiveTicket });

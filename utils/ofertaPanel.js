@@ -15,6 +15,7 @@ const logCanales = require('./logCanales');
 // se borra, para que quien la vio sepa qué pasó.
 
 const COLOR_ACTIVA = 0x57F287;
+const COLOR_PAUSA = 0xFEE75C;
 const COLOR_FIN = 0x2B2D31;
 const DIR_IMAGENES = dataPath('ofertas');
 const REVISION_MS = 30_000;
@@ -50,7 +51,7 @@ function lineaRequisito(entrega) {
     return `${E.alert} Tu cuenta de Roblox debe estar **verificada** y poder recibir Robux (si no puede, no hay reembolso). Sujeto a stock.`;
 }
 
-const MOTIVOS = { tiempo: 'Se acabó el tiempo', agotada: 'Se agotó', owner: 'Finalizada' };
+const MOTIVOS = { tiempo: 'Se acabó el tiempo', agotada: 'Se agotó', owner: 'Finalizada', quitada: 'Retirada' };
 
 function buildTexto(o, ahora = Date.now()) {
     const { ahorro, pct } = ahorroDe(o);
@@ -82,7 +83,9 @@ function buildTexto(o, ahora = Date.now()) {
         '',
         lineaRequisito(o.entrega),
         '',
-        'Pulsa el botón, escribe tu usuario de Roblox y se abre tu ticket con este precio.',
+        o.pausada
+            ? `⏸️ **Promoción en pausa.** Las compras están detenidas por el momento: vuelve a intentarlo más tarde.`
+            : 'Pulsa el botón, escribe tu usuario de Roblox y se abre tu ticket con este precio.',
     ].join('\n');
 }
 
@@ -90,6 +93,8 @@ function buildRow(o, { ahora = Date.now(), muestra = false } = {}) {
     const boton = new ButtonBuilder().setCustomId(muestra ? 'prm_muestra' : `prm_buy:${o.id}`).setEmoji('🛒');
     if (!ofertas.activa(o, ahora)) {
         boton.setLabel('Promoción terminada').setStyle(ButtonStyle.Secondary).setDisabled(true);
+    } else if (o.pausada) {
+        boton.setLabel('En pausa').setEmoji('⏸️').setStyle(ButtonStyle.Secondary).setDisabled(true);
     } else if (ofertas.libres(o) === 0) {
         boton.setLabel('Agotada por ahora').setStyle(ButtonStyle.Secondary).setDisabled(true);
     } else {
@@ -101,8 +106,8 @@ function buildRow(o, { ahora = Date.now(), muestra = false } = {}) {
 function buildContainer(o, { ahora = Date.now(), muestra = false, imagen = null } = {}) {
     const viva = ofertas.activa(o, ahora);
     return v2.tarjeta({
-        color: viva ? COLOR_ACTIVA : COLOR_FIN,
-        mencion: viva ? textoMencion(o) : null,
+        color: !viva ? COLOR_FIN : o.pausada ? COLOR_PAUSA : COLOR_ACTIVA,
+        mencion: viva && !o.pausada ? textoMencion(o) : null,
         texto: buildTexto(o, ahora),
         imagen: imagen ? `attachment://${imagen}` : null,
         pie: '7x Community • Precio promocional: no se combina con cupones ni con el descuento de fidelidad',
@@ -183,6 +188,49 @@ async function terminar(client, id, motivo, quien = null) {
     return true;
 }
 
+async function pausar(client, id, quien) {
+    if (!ofertas.pausar(id, quien)) return false;
+    await actualizar(client, id);
+    await registrar(client, `⏸️ **Promoción pausada** #${id} · ${ofertas.obtener(id).nombre} · por <@${quien}>`);
+    return true;
+}
+
+async function reanudar(client, id, quien) {
+    if (!ofertas.reanudar(id)) return false;
+    await actualizar(client, id);
+    await registrar(client, `▶️ **Promoción reanudada** #${id} · ${ofertas.obtener(id).nombre} · por <@${quien}>`);
+    return true;
+}
+
+// Termina la promoción y BORRA su publicación. Si Discord no deja borrarla
+// (sin permiso), por lo menos queda marcada como terminada.
+async function quitar(client, id, quien) {
+    const o = ofertas.obtener(id);
+    if (!o || !ofertas.quitar(id)) return { ok: false };
+    await colas.get(id)?.catch(() => {});
+
+    let borrada = !(o.canalId && o.mensajeId);
+    if (!borrada) {
+        const canal = client.channels.cache.get(o.canalId) ?? await client.channels.fetch(o.canalId).catch(() => null);
+        const msg = await canal?.messages?.fetch(o.mensajeId).catch(() => null);
+        // Si ya no está (alguien la borró a mano), cuenta como borrada.
+        borrada = msg ? await msg.delete().then(() => true).catch(() => false) : true;
+    }
+
+    if (borrada) {
+        ofertas.cambiar(id, x => { x.mensajeId = null; });
+        if (o.imagen) fs.rmSync(path.join(DIR_IMAGENES, o.imagen), { force: true });
+    } else {
+        await actualizar(client, id);
+    }
+
+    await registrar(client,
+        `🗑️ **Promoción quitada** #${id} · ${o.nombre} · por <@${quien}> · ` +
+        `${borrada ? 'publicación borrada' : 'no se pudo borrar la publicación: queda como terminada'} · ` +
+        `**${o.ventas.length}** venta${s(o.ventas.length)} · $${fmt(o.ventas.length * o.precio)} MXN`);
+    return { ok: true, borrada };
+}
+
 // Las que se pasaron de tiempo o vendieron todo.
 async function revisar(client, ahora = Date.now()) {
     for (const o of ofertas.todas()) {
@@ -229,6 +277,6 @@ function iniciar(client) {
 }
 
 module.exports = {
-    E, ahorroDe, textoMencion, buildContainer, buildTexto, buildRow, bannerDe, guardarImagen,
+    E, MOTIVOS, ahorroDe, textoMencion, pausar, reanudar, quitar, buildContainer, buildTexto, buildRow, bannerDe, guardarImagen,
     publicar, actualizar, registrar, terminar, revisar, alConfirmarPago, alBorrarCanal, iniciar,
 };

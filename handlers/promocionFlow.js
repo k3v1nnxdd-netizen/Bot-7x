@@ -48,7 +48,9 @@ async function handlePromocion(interaction) {
     if (sub === 'crear') return onCrear(interaction);
     if (sub === 'lista') return onLista(interaction);
     if (sub === 'extender') return onExtender(interaction);
-    if (sub === 'terminar') return onTerminar(interaction);
+    if (sub === 'gestionar') return onGestionar(interaction);
+    if (sub === 'pausar' || sub === 'reanudar') return onPausarReanudar(interaction, sub);
+    if (sub === 'terminar' || sub === 'quitar') return onPedirConfirmacion(interaction, sub);
 }
 
 // ── crear ─────────────────────────────────────────────────────────────────────
@@ -229,8 +231,7 @@ function buildLista(ahora = Date.now()) {
         const ap = Object.keys(o.reservas).length;
         return [
             `**#${o.id} · ${o.nombre}** — ${fmt(o.robux)} Robux por $${fmt(o.precio)} MXN`,
-            `${E.point} ${ofertas.ENTREGAS[o.entrega].label} · ${o.limite} por usuario · ` +
-                (ofertas.activa(o, ahora) ? `termina <t:${Math.floor(o.fin / 1000)}:R>` : `terminó <t:${Math.floor((o.cerrada ?? o.fin) / 1000)}:R>`),
+            `${E.point} ${ofertas.ENTREGAS[o.entrega].label} · ${o.limite} por usuario · ${estadoTexto(o, ahora)}`,
             `${E.point} **${o.ventas.length}**${o.stock === null ? '' : `/${o.stock}`} venta${s(o.ventas.length)} · ${ap} apartada${s(ap)} en tickets · **$${fmt(o.ventas.length * o.precio)} MXN**`,
         ].join('\n');
     };
@@ -246,18 +247,168 @@ async function onLista(interaction) {
     return safeReply(interaction, { ...v2.tarjetaPayload({ color: 0x2B2D31, texto: buildLista() }), ephemeral: true });
 }
 
-// La promoción elegida en el autocompletado, si está activa. null si ya avisó.
-async function activaElegida(interaction) {
-    const o = ofertas.obtener(interaction.options.getString('promocion'));
-    if (ofertas.activa(o)) return o;
-    await safeReply(interaction, { content: '❌ Esa promoción no existe o ya terminó. Mírala en `/promocion lista`.', ephemeral: true });
+// ── Gestión: pausar, reanudar, terminar, quitar ───────────────────────────────
+//
+// Pausar y reanudar son al momento: se deshacen solos. Terminar y quitar piden
+// confirmación, porque no tienen vuelta atrás.
+//
+// Nada de esto toca a quien ya tiene un ticket abierto con la promoción: ese
+// precio se le respetó al abrirlo y se puede pagar igual.
+
+// Qué promociones tienen sentido para cada acción (autocompletado y comprobación).
+const PUEDE = {
+    extender:  o => ofertas.activa(o),
+    terminar:  o => ofertas.activa(o),
+    pausar:    o => ofertas.activa(o) && !o.pausada,
+    reanudar:  o => ofertas.activa(o) && Boolean(o.pausada),
+    quitar:    o => Boolean(o) && !o.quitada,
+    gestionar: o => Boolean(o) && !o.quitada,
+};
+
+const NO_PUEDE = {
+    extender:  'ya terminó',
+    terminar:  'ya terminó',
+    pausar:    'ya está en pausa o terminó',
+    reanudar:  'no está en pausa o ya terminó',
+    quitar:    'ya se quitó',
+    gestionar: 'ya se quitó',
+};
+
+const seg = ms => Math.floor(ms / 1000);
+
+function estadoTexto(o, ahora = Date.now()) {
+    if (o.quitada) return `🗑️ **Retirada** <t:${seg(o.quitada)}:R>`;
+    if (!ofertas.activa(o, ahora)) {
+        return `⏹️ **Terminada** <t:${seg(o.cerrada ?? o.fin)}:R> · ${panel.MOTIVOS[o.motivo ?? 'tiempo'] ?? o.motivo}`;
+    }
+    if (o.pausada) return `⏸️ **En pausa** desde <t:${seg(o.pausada)}:R> · termina <t:${seg(o.fin)}:R>`;
+    return `🟢 **Activa** · termina <t:${seg(o.fin)}:R>`;
+}
+
+// La promoción elegida, si se le puede hacer esa acción. null si ya avisó.
+async function elegida(interaction, accion) {
+    const id = interaction.options.getString('promocion');
+    const o = ofertas.obtener(id);
+    if (PUEDE[accion](o)) return o;
+    await safeReply(interaction, {
+        content: o
+            ? `❌ **#${o.id} · ${o.nombre}** ${NO_PUEDE[accion]}. Mírala en \`/promocion lista\`.`
+            : '❌ Esa promoción no existe. Elígela de la lista que aparece al escribir.',
+        ephemeral: true,
+    });
+    return null;
+}
+
+const boton = (id, label, emoji, estilo) =>
+    new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(estilo);
+
+// El panel de una promoción: cómo va y qué se le puede hacer. `aviso` es el
+// resultado de lo último que se pulsó.
+function buildGestion(o, aviso = null, ahora = Date.now()) {
+    const ap = Object.keys(o.reservas).length;
+    const viva = ofertas.activa(o, ahora);
+    const texto = [
+        `## 🏷️ #${o.id} · ${o.nombre}`,
+        `**${fmt(o.robux)} Robux por $${fmt(o.precio)} MXN** · normal ~~$${fmt(o.normal)}~~ · ${ofertas.ENTREGAS[o.entrega].label}`,
+        '',
+        `${E.point} **Estado:** ${estadoTexto(o, ahora)}`,
+        `${E.point} **Ventas:** ${o.ventas.length}${o.stock === null ? '' : `/${o.stock}`} · **${ap}** apartada${s(ap)} en tickets · **$${fmt(o.ventas.length * o.precio)} MXN**`,
+        `${E.point} **Límite:** ${o.limite} compra${s(o.limite)} por usuario`,
+        ...(o.canalId && !o.quitada ? [`${E.point} **Publicada en:** <#${o.canalId}>`] : []),
+        ...(aviso ? ['', aviso] : []),
+    ].join('\n');
+
+    const botones = [];
+    if (viva) {
+        botones.push(o.pausada
+            ? boton(`prm_adm:reanudar:${o.id}`, 'Reanudar', '▶️', ButtonStyle.Success)
+            : boton(`prm_adm:pausar:${o.id}`, 'Pausar', '⏸️', ButtonStyle.Secondary));
+        botones.push(boton(`prm_adm:terminar:${o.id}`, 'Terminar', '⏹️', ButtonStyle.Danger));
+    }
+    if (!o.quitada) botones.push(boton(`prm_adm:quitar:${o.id}`, 'Quitar', '🗑️', ButtonStyle.Danger));
+    if (o.canalId && o.mensajeId && !o.quitada) {
+        botones.push(new ButtonBuilder().setLabel('Ver publicación').setStyle(ButtonStyle.Link)
+            .setURL(`https://discord.com/channels/${config.GUILD_ID}/${o.canalId}/${o.mensajeId}`));
+    }
+
+    return v2.tarjetaPayload({
+        color: o.quitada || !viva ? 0x2B2D31 : o.pausada ? 0xFEE75C : 0x57F287,
+        texto,
+        pie: viva ? 'Para darle más tiempo: /promocion extender' : null,
+        filas: botones.length ? [new ActionRowBuilder().addComponents(botones)] : [],
+    });
+}
+
+function buildConfirmar(o, accion) {
+    const ap = Object.keys(o.reservas).length;
+    const viva = ofertas.activa(o);
+    const tickets = ap
+        ? `Los **${ap}** ticket${s(ap)} abierto${s(ap)} con esta promoción conservan su precio y se pueden pagar.`
+        : 'No hay tickets abiertos con esta promoción.';
+    const texto = accion === 'terminar'
+        ? [
+            '## ⏹️ ¿Terminar esta promoción?',
+            `**#${o.id} · ${o.nombre}** · ${fmt(o.robux)} Robux por $${fmt(o.precio)} MXN`,
+            '',
+            `${E.point} Nadie más podrá comprarla. La publicación se queda en el canal, marcada como **terminada**.`,
+            `${E.point} ${tickets}`,
+            '',
+            '-# No se puede deshacer. Si solo quieres detener las compras un rato, usa **Pausar**.',
+        ]
+        : [
+            '## 🗑️ ¿Quitar esta promoción?',
+            `**#${o.id} · ${o.nombre}** · ${fmt(o.robux)} Robux por $${fmt(o.precio)} MXN`,
+            '',
+            `${E.point} Se **borra la publicación** del canal${viva ? ' y nadie más podrá comprarla' : ''}.`,
+            `${E.point} ${tickets}`,
+            `${E.point} Sus ventas siguen en \`/promocion lista\`.`,
+            '',
+            '-# No se puede deshacer.',
+        ];
+    return v2.tarjetaPayload({
+        color: 0xED4245,
+        texto: texto.join('\n'),
+        filas: [new ActionRowBuilder().addComponents(
+            boton(`prm_ok:${accion}:${o.id}`, accion === 'terminar' ? 'Sí, terminarla' : 'Sí, quitarla', accion === 'terminar' ? '⏹️' : '🗑️', ButtonStyle.Danger),
+            boton(`prm_adm:ver:${o.id}`, 'Volver', '↩️', ButtonStyle.Secondary),
+        )],
+    });
+}
+
+// Hace la acción y devuelve la línea con el resultado.
+async function ejecutar(client, accion, id, userId) {
+    const o = ofertas.obtener(id);
+    const ap = Object.keys(o?.reservas ?? {}).length;
+    const conTickets = ap ? ` Queda${ap === 1 ? '' : 'n'} **${ap}** ticket${s(ap)} abierto${s(ap)} con ese precio.` : '';
+    if (accion === 'pausar') {
+        return await panel.pausar(client, id, userId)
+            ? '⏸️ **Promoción pausada.** Nadie puede comprarla hasta que la reanudes. El tiempo sigue corriendo.'
+            : `❌ No se pudo pausar: ${NO_PUEDE.pausar}.`;
+    }
+    if (accion === 'reanudar') {
+        return await panel.reanudar(client, id, userId)
+            ? '▶️ **Promoción reanudada.** Ya se puede comprar otra vez.'
+            : `❌ No se pudo reanudar: ${NO_PUEDE.reanudar}.`;
+    }
+    if (accion === 'terminar') {
+        return await panel.terminar(client, id, 'owner', userId)
+            ? `⏹️ **Promoción terminada.**${conTickets}`
+            : `❌ No se pudo terminar: ${NO_PUEDE.terminar}.`;
+    }
+    if (accion === 'quitar') {
+        const r = await panel.quitar(client, id, userId);
+        if (!r.ok) return `❌ No se pudo quitar: ${NO_PUEDE.quitar}.`;
+        return r.borrada
+            ? `🗑️ **Promoción quitada** y su publicación borrada.${conTickets}`
+            : `🗑️ **Promoción quitada.** No pude borrar la publicación (¿me falta permiso en ese canal?): quedó marcada como terminada.${conTickets}`;
+    }
     return null;
 }
 
 async function onExtender(interaction) {
     const ms = ofertas.parseDuracion(interaction.options.getString('tiempo'));
     if (ms === null) return safeReply(interaction, { content: `❌ ${ofertas.errorDuracion(null)}`, ephemeral: true });
-    const o = await activaElegida(interaction);
+    const o = await elegida(interaction, 'extender');
     if (!o) return;
     if (!await safeDeferReply(interaction, { ephemeral: true })) return;
     if (!ofertas.extender(o.id, ms)) {
@@ -269,24 +420,53 @@ async function onExtender(interaction) {
     return safeEditReply(interaction, { content: `✅ **${o.nombre}** ahora termina <t:${fin}:F> (<t:${fin}:R>).` });
 }
 
-async function onTerminar(interaction) {
-    const o = await activaElegida(interaction);
+async function onGestionar(interaction) {
+    const o = await elegida(interaction, 'gestionar');
+    if (o) await safeReply(interaction, { ...buildGestion(o), ephemeral: true });
+}
+
+async function onPausarReanudar(interaction, accion) {
+    const o = await elegida(interaction, accion);
     if (!o) return;
     if (!await safeDeferReply(interaction, { ephemeral: true })) return;
-    await panel.terminar(interaction.client, o.id, 'owner', interaction.user.id);
-    const ap = Object.keys(ofertas.obtener(o.id).reservas).length;
-    return safeEditReply(interaction, {
-        content: `✅ **${o.nombre}** terminada.` + (ap ? ` Queda${ap === 1 ? '' : 'n'} **${ap}** ticket${s(ap)} abierto${s(ap)} con ese precio.` : ''),
-    });
+    const aviso = await ejecutar(interaction.client, accion, o.id, interaction.user.id);
+    await safeEditReply(interaction, buildGestion(ofertas.obtener(o.id), aviso));
+}
+
+async function onPedirConfirmacion(interaction, accion) {
+    const o = await elegida(interaction, accion);
+    if (o) await safeReply(interaction, { ...buildConfirmar(o, accion), ephemeral: true });
+}
+
+// Los botones del panel (prm_adm) y de la confirmación (prm_ok).
+async function onBotonGestion(interaction, confirmado, accion, id) {
+    if (!esAdminDeInteraccion(interaction)) {
+        return safeReply(interaction, { content: '❌ No tienes permiso para gestionar promociones.', ephemeral: true });
+    }
+    if (!await safeDeferUpdate(interaction)) return;
+
+    const o = ofertas.obtener(id);
+    if (!o) return safeEditReply(interaction, v2.tarjetaPayload({ color: 0x2B2D31, texto: '❌ Esa promoción ya no existe.' }));
+    if (accion === 'ver') return safeEditReply(interaction, buildGestion(o));
+    if (!PUEDE[accion]?.(o)) {
+        return safeEditReply(interaction, buildGestion(o, `❌ No se puede: ${NO_PUEDE[accion] ?? 'acción desconocida'}.`));
+    }
+    if (!confirmado && (accion === 'terminar' || accion === 'quitar')) {
+        return safeEditReply(interaction, buildConfirmar(o, accion));
+    }
+    const aviso = await ejecutar(interaction.client, accion, id, interaction.user.id);
+    return safeEditReply(interaction, buildGestion(ofertas.obtener(id), aviso));
 }
 
 async function handlePromocionAutocomplete(interaction) {
     if (!esAdminDeInteraccion(interaction)) return interaction.respond([]).catch(() => {});
+    const puede = PUEDE[interaction.options.getSubcommand(false)] ?? PUEDE.gestionar;
     const q = interaction.options.getFocused().trim().toLowerCase();
+    const icono = o => (o.quitada ? '🗑️' : !ofertas.activa(o) ? '⏹️' : o.pausada ? '⏸️' : '🟢');
     const opciones = ofertas.todas()
-        .filter(o => ofertas.activa(o) && `${o.id} ${o.nombre}`.toLowerCase().includes(q))
+        .filter(o => puede(o) && `${o.id} ${o.nombre}`.toLowerCase().includes(q))
         .slice(0, 25)
-        .map(o => ({ name: `#${o.id} · ${o.nombre} · ${fmt(o.robux)} por $${fmt(o.precio)}`.slice(0, 100), value: o.id }));
+        .map(o => ({ name: `${icono(o)} #${o.id} · ${o.nombre} · ${fmt(o.robux)} por $${fmt(o.precio)}`.slice(0, 100), value: o.id }));
     return interaction.respond(opciones).catch(() => {});
 }
 
@@ -391,7 +571,8 @@ async function handlePromocionModal(interaction) {
 // ── Botones ───────────────────────────────────────────────────────────────────
 
 async function handlePromocionButton(interaction) {
-    const [accion, arg] = interaction.customId.split(':');
+    const [accion, arg, id] = interaction.customId.split(':');
+    if (accion === 'prm_adm' || accion === 'prm_ok') return onBotonGestion(interaction, accion === 'prm_ok', arg, id);
     if (accion === 'prm_buy') return onComprar(interaction, arg);
     if (accion === 'prm_pub') return onPublicar(interaction, arg);
     if (accion === 'prm_no') return onDescartar(interaction, arg);
@@ -399,5 +580,5 @@ async function handlePromocionButton(interaction) {
 
 module.exports = {
     handlePromocion, handlePromocionAutocomplete, handlePromocionButton, handlePromocionModal,
-    __test: { borradores, vistaPrevia, buildLista, buildModal, descargarImagen },
+    __test: { borradores, vistaPrevia, buildLista, buildModal, descargarImagen, buildGestion, buildConfirmar, PUEDE },
 };

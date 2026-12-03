@@ -640,7 +640,7 @@ async function handleButton(interaction) {
     const isSeg    = interaction.customId.startsWith('seg_');
     const isAli    = interaction.customId.startsWith('ali_');
     const isCompra = /^compra_(ok|no|desc|tax|cambiar):/.test(interaction.customId);
-    const isPromo  = /^prm_(buy|pub|no):/.test(interaction.customId);
+    const isPromo  = /^prm_(buy|pub|no|adm|ok):/.test(interaction.customId);
     const isCg     = interaction.customId.startsWith('cg_');
     const isReview = interaction.customId.startsWith('review_rate:');
     const isStar   = interaction.customId.startsWith('review_star:');

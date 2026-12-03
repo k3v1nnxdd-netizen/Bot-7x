@@ -350,10 +350,16 @@ if (RUN_BOT) {
                             { name: 'tiempo',    type: 3, description: 'Cuánto más: 12h, 1d, 2 días', required: true, max_length: 40 },
                         ],
                     },
-                    {
-                        name: 'terminar', type: 1, description: 'Termina una promoción antes de hora',
+                    ...[
+                        ['gestionar', 'Panel de una promoción: estado, ventas y botones para pausarla, terminarla o quitarla'],
+                        ['pausar',    'Detiene las compras de una promoción sin terminarla'],
+                        ['reanudar',  'Vuelve a abrir las compras de una promoción en pausa'],
+                        ['terminar',  'Termina una promoción antes de hora (su publicación queda como terminada)'],
+                        ['quitar',    'Termina una promoción y borra su publicación del canal'],
+                    ].map(([name, description]) => ({
+                        name, type: 1, description,
                         options: [{ name: 'promocion', type: 3, description: 'Cuál', required: true, autocomplete: true }],
-                    },
+                    })),
                 ],
             },
 

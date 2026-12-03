@@ -141,6 +141,8 @@ function crear(datos, ahora = Date.now()) {
         mensajeId: null,
         cerrada: null,
         motivo: null,
+        pausada: null,
+        quitada: null,
         reservas: {},
         ventas: [],
     };
@@ -191,6 +193,7 @@ function deUsuario(o, userId) {
 // Si esa persona puede comprarla ahora. { ok } | { ok:false, motivo }.
 function puedeComprar(o, userId, ahora = Date.now()) {
     if (!activa(o, ahora)) return { ok: false, motivo: 'terminada' };
+    if (o.pausada) return { ok: false, motivo: 'pausada' };
     const u = deUsuario(o, userId);
     if (u.ventas >= o.limite) return { ok: false, motivo: 'limite' };
     if (u.total >= o.limite) return { ok: false, motivo: 'limite_reserva' };
@@ -202,6 +205,7 @@ function mensajeNoPuede(o, motivo) {
     const n = o?.limite ?? 0;
     return {
         terminada: '⌛ Esta promoción ya terminó.',
+        pausada: '⏸️ Esta promoción está **en pausa** por el momento. Vuelve a intentarlo más tarde.',
         limite: `❌ Ya usaste tus **${n}** compra${n === 1 ? '' : 's'} de esta promoción: es el máximo por usuario.`,
         limite_reserva: `❌ Llegaste al máximo de **${n}** compra${n === 1 ? '' : 's'} por usuario, contando la que tienes en un ticket abierto.`,
         agotada: '❌ Esta promoción se agotó.',
@@ -299,6 +303,41 @@ function cerrar(id, motivo, ahora = Date.now()) {
     });
 }
 
+// En pausa no se vende, pero sigue viva: el reloj corre y los tickets ya
+// abiertos se pueden pagar. Reanudar la deja como estaba.
+function pausar(id, quien, ahora = Date.now()) {
+    return cambiar(id, o => {
+        if (!activa(o, ahora) || o.pausada) return false;
+        o.pausada = ahora;
+        o.pausadaPor = String(quien);
+        return true;
+    });
+}
+
+function reanudar(id, ahora = Date.now()) {
+    return cambiar(id, o => {
+        if (!activa(o, ahora) || !o.pausada) return false;
+        o.pausada = null;
+        o.pausadaPor = null;
+        return true;
+    });
+}
+
+// Quitada = terminada y SIN publicación. El registro se queda: sus ventas
+// siguen contando y un ticket abierto antes se puede pagar.
+function quitar(id, ahora = Date.now()) {
+    return cambiar(id, o => {
+        if (o.quitada) return false;
+        o.quitada = ahora;
+        o.pausada = null;
+        if (!o.cerrada) {
+            o.cerrada = ahora;
+            o.motivo = 'quitada';
+        }
+        return true;
+    });
+}
+
 function extender(id, ms, ahora = Date.now()) {
     return cambiar(id, o => {
         if (!activa(o, ahora)) return false;
@@ -313,6 +352,6 @@ module.exports = {
     crear, obtener, todas, cambiar, borrar,
     activa, usadas, libres, deUsuario, puedeComprar, mensajeNoPuede,
     reservar, asignarCanal, liberar, confirmarCanal, liberarCanal, reconciliar,
-    cerrar, extender,
+    cerrar, extender, pausar, reanudar, quitar,
     __test: { load, save, FILE },
 };

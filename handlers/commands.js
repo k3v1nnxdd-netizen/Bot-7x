@@ -606,10 +606,16 @@ function buildMisComprasTexto(userId, nombre = null) {
     const F = fidelidad.F;
     const e = fidelidad.estado(userId);
 
+    // La barra vuelve a 0 cada vez que se completa una ronda: sin decirlo, 0/5
+    // justo después de la quinta compra parece que se borraron las compras.
+    const rondaCompleta = e.progreso === 0 && e.compras > 0;
     const lineas = [
         nombre ? `## Fidelidad de ${nombre} en 7x` : '## Tu fidelidad en 7x',
         `${fidelidad.barra(e.progreso)} **${e.progreso}/${F.CADA}** compras`,
-        `Te ${e.faltan === 1 ? 'falta' : 'faltan'} **${e.faltan}** compra${e.faltan === 1 ? '' : 's'} para un **${F.DESCUENTO}% de descuento**.`,
+        ...(rondaCompleta
+            ? [`✅ ¡Completaste ${e.ganados === 1 ? 'tus' : 'otras'} **${F.CADA}** compras y ganaste un **${F.DESCUENTO}%**! La barra empieza de nuevo para el siguiente.`]
+            : []),
+        `Te ${e.faltan === 1 ? 'falta' : 'faltan'} **${e.faltan}** compra${e.faltan === 1 ? '' : 's'} para ${rondaCompleta || e.ganados > 0 ? 'otro' : 'un'} **${F.DESCUENTO}% de descuento**.`,
     ];
 
     if (e.disponibles > 0) {
@@ -624,9 +630,14 @@ function buildMisComprasTexto(userId, nombre = null) {
         '',
         '### Tus totales',
         `${FID_E.point} Compras completadas: **${e.comprasTotales.toLocaleString('es-MX')}**`,
-        `${FID_E.point} Descuentos usados: **${e.usados}**`,
+        // Las de antes de que existiera la fidelidad no cuentan para ella: si no
+        // se dice, 13 compras y la barra en 0/5 no cuadran.
+        ...(e.compras !== e.comprasTotales
+            ? [`${FID_E.point} Cuentan para la fidelidad: **${e.compras.toLocaleString('es-MX')}** (las de desde el <t:${Math.floor(Date.parse(F.INICIO) / 1000)}:D>)`]
+            : []),
+        `${FID_E.point} Descuentos ganados: **${e.ganados}** · usados: **${e.usados}**`,
         '',
-        `-# Cada ${F.CADA} compras ganas un ${F.DESCUENTO}% para una compra de hasta ${F.MAX_ROBUX.toLocaleString('es-MX')} Robux. Una compra cuenta cuando se confirma el pago.`,
+        `-# Cada ${F.CADA} compras ganas un ${F.DESCUENTO}% para una compra de hasta ${F.MAX_ROBUX.toLocaleString('es-MX')} Robux, y la barra vuelve a empezar. Una compra cuenta cuando se confirma el pago.`,
     );
 
     return lineas.join('\n');

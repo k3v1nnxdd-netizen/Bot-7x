@@ -223,7 +223,18 @@ module.exports = async function run() {
     assert(/faltan \*\*3\*\*/.test(mias), 'y cuántas faltan');
     assert(/Tienes \*\*1\*\* descuento/.test(mias), 'y los descuentos guardados');
     assert(/Compras completadas: \*\*7\*\*/.test(mias), 'y sus totales');
+    assert(/Descuentos ganados: \*\*\d+\*\* · usados/.test(mias), 'con los descuentos ganados y usados');
     assert(/Fidelidad de kəv en 7x/.test(cmd.buildMisComprasTexto('a', 'kəv')), 'publicado, el título dice de quién es');
+
+    // Justo al completar 5: la barra vuelve a 0 y se dice por qué. Con compras
+    // de antes de INICIO, se dice cuántas cuentan (el caso que pareció un reinicio).
+    comprarEn(Date.parse(F.INICIO) - 86_400_000, 'ronda', 8);
+    comprar('ronda', F.CADA);
+    const ronda = cmd.buildMisComprasTexto('ronda');
+    assert(ronda.includes('**0/5**') && ronda.includes('Completaste tus **5** compras y ganaste'), 'al completar 5, dice que ganó y que la barra empieza de nuevo');
+    assert(ronda.includes('faltan **5** compras para otro'), 'y que faltan 5 para OTRO descuento');
+    assert(ronda.includes('Compras completadas: **13**') && ronda.includes('Cuentan para la fidelidad: **5**'), 'y que de sus 13 compras cuentan 5');
+    assert(!/Cuentan para la fidelidad/.test(mias), 'si todas cuentan, no lo repite');
 
     // /miscompras se publica en el canal, no sólo para quien lo usa.
     const enviado = [];
